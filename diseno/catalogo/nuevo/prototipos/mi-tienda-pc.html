@@ -125,9 +125,7 @@ a{color:#32d74b}a:hover{color:#7ee89a}
 </div>
 
 <div class="in" style="--d: 440ms; font-size: 13px; color: rgba(255,255,255,0.45); margin-top: 30px">Qué ven tus clientes</div>
-<div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-top: 12px">
-<sc-for list="{{tiles}}" as="v" hint-placeholder-count="3"><button class="{{v.cls}}" onClick="{{v.pick}}" aria-pressed="{{v.on}}" style="--d: {{v.d}}ms; background: {{v.bg}}"><span class="dot"></span><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="{{v.ic}}" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="transition: stroke 300ms"><path d="{{v.path}}"/></svg><span><span style="display: block; font-size: 15px; font-weight: 600">{{v.label}}</span><span class="st" style="color: {{v.stCol}}">{{v.state}}</span></span></button></sc-for>
-</div>
+<div class="in" style="--d: 460ms; display: flex; align-items: center; gap: 14px; margin-top: 12px; padding: 16px; border-radius: 22px; background: rgba(255,255,255,0.05)"><span style="flex: 1; font-size: 16px; font-weight: 600">Mostrar precios</span><button class="{{t.prices}}" onClick="{{tg.prices}}" aria-label="Mostrar precios"><i></i></button></div>
 
 <button class="in pr" onClick="{{pick}}" style="--d: 540ms; margin-top: 12px; width: 100%; display: flex; align-items: center; gap: 14px; padding: 16px; border: none; border-radius: 22px; background: rgba(255,255,255,0.05); color: #ffffff; text-align: left">
 <span style="display: flex"><sc-for list="{{stack}}" as="p" hint-placeholder-count="4"><span class="stk" style="background: {{p.bg}}"><svg viewBox="0 0 100 140" width="13" height="18" aria-hidden="true"><rect x="38" y="4" width="24" height="18" rx="3" fill="{{p.cap}}"/><rect x="16" y="26" width="68" height="110" rx="22" fill="{{p.col}}"/></svg></span></sc-for></span>

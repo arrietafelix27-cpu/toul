@@ -130,7 +130,7 @@ Opened from the "Mi tienda" button in Catálogo. It replaces the old "Compartir"
 4. **Aviso arriba:** a switch plus a text input (default "Envíos a todo el país").
 5. **Lo más pedido:** "Automático | Yo elijo". "Yo elijo" shows product tiles with name; tapping numbers them in order, up to 5.
 6. **Pedidos:** "Recibir pedidos" switch, an example WhatsApp bubble, and "Llegan a tu WhatsApp" with the number.
-7. **Qué ven tus clientes:** tiles Precios, Agotados, Nuevos (each shows its current state).
+7. **Qué ven tus clientes:** a single "Mostrar precios" switch (see §10.5).
 8. **Elegir productos.**
 
 Every change updates the preview instantly with the color and background transitions. Settings are saved per store.
@@ -215,3 +215,21 @@ Before and after each phase, for Tienda de perfumes:
 - Inicio "Vendiste" and "Ganaste".
 
 Also run `SELECT * FROM toul_auditoria_todas() WHERE NOT ok;`, which must return 0 rows. Report any difference and why.
+
+## 10. Decisions after Phase 0 (approved by Félix, 2 Dec 2026)
+`fase0/migracion_catalogo.sql` was applied by Félix on 2 Dec 2026.
+1. **Opening units** ("¿Cuántas tienes hoy?") are recorded as **Inventario inicial** (`toul_stock_inicial`, reason `initial`), not as a purchase.
+2. **Product "Últimos 14 días":** units include the units sold inside combos (same source as Inventario: `toul_unidades_vendidas`). Money counts only loose sales; combo revenue stays on the combo, as in Reportes.
+3. **Presentation eye** hides it only in the public store (`product_variants.is_public`). It is still sold in the POS.
+4. **Combos without a category** appear under the "Combos" chip.
+5. **Store visibility standard.** It replaces "Nuevos: Salen solos / Tú eliges" and "Agotados: Se esconden / Se muestran".
+   - Every product and combo is "En tu tienda" ON by default. The switch on the create step always starts ON.
+   - The store only shows what has stock:
+     - a product with stock > 0, or with at least one presentation with stock (presentations at 0 are shown struck through and cannot be ordered);
+     - a combo that can be assembled at least once.
+   - The seller can switch off individual items in **"Elegir productos"** or in the product detail. "Elegir productos" is a list of all products and combos with search and an "En tu tienda" switch per row, in the same row style as the combo picker.
+   - **Nothing without stock can ever be ordered or sold**, under any circumstance.
+   - "Lo más pedido" (automatic or chosen) only shows items with stock.
+   - In Mi tienda, "Qué ven tus clientes" is now a single **"Mostrar precios"** switch; the prototypes and the captures `*-mi-tienda-06-*` are updated. The tiles Nuevos and Agotados are removed.
+   - `stores.tienda_nuevos_visibles` is no longer used: drop it in Phase 3 (show the SQL first). Treat `catalog_in_stock_only` as always true.
+6. **Phase 3 SQL** also sets the `tienda_color` default to `#111111` (the "Negro" swatch).
