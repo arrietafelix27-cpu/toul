@@ -1,0 +1,421 @@
+/* ══════════════════════════════════════════════════════════════
+   Catálogo nuevo: los datos.
+   Todo el catálogo llega en 5 consultas en paralelo, sin importar
+   cuántos productos haya (nada de una consulta por producto):
+   1. productos con sus presentaciones
+   2. combos con lo que traen
+   3. la tienda con sus categorías y los pedidos nuevos
+   4. toul_estado_stock (Agotado / Quedan N, la misma regla de Inventario)
+   5. lo vendido en los últimos 14 días (sale_items)
+   El stock sale de las columnas que mantienen los triggers de
+   inventario. Las ventas anuladas no están: anular borra la venta.
+   ══════════════════════════════════════════════════════════════ */
+
+import useSWR from 'swr'
+import { createClient } from '@/lib/supabase/client'
+
+const supabase = createClient()
+
+export type EstadoStock = 'agotado' | 'pocas' | 'bien'
+
+export interface Variante {
+    id: string
+    productoId: string
+    nombre: string
+    precio: number
+    costo: number
+    stock: number
+    publica: boolean
+    estado: EstadoStock | null
+}
+
+export interface ItemCombo {
+    productoId: string
+    varianteId: string | null
+    cantidad: number
+}
+
+export interface Item {
+    /** p:<id> o c:<id> */
+    clave: string
+    id: string
+    tipo: 'simple' | 'variantes' | 'combo'
+    nombre: string
+    imagen: string | null
+    categoriaId: string | null
+    activo: boolean
+    publico: boolean
+    descripcion: string
+    referencia: string
+    creado: string
+    /** Simple y combo */
+    precio: number
+    /** Costo promedio (simple) */
+    costo: number
+    /** Unidades (simple) */
+    stock: number
+    estado: EstadoStock | null
+    variantes?: Variante[]
+    combo?: ItemCombo[]
+}
+
+export interface Categoria { id: string; nombre: string }
+
+export interface Ventas {
+    /** Unidades por día, de hace 13 días a hoy */
+    dias: number[]
+    unidades: number
+    plata: number
+}
+
+export interface Pedido { id: string; cliente: string; creado: string }
+
+export interface Tienda {
+    id: string
+    nombre: string
+    logo: string | null
+    publica: boolean
+    categorias: Categoria[]
+    pedidosNuevos: Pedido[]
+}
+
+export interface DatosCatalogo {
+    tienda: Tienda
+    items: Item[]
+    ventas: Record<string, Ventas>
+}
+
+export const DIAS = 14
+
+/** Medianoche de hace 13 días (hora del equipo): los 14 días incluyen hoy */
+export function inicioVentana(ahora = new Date()) {
+    const d = new Date(ahora)
+    d.setHours(0, 0, 0, 0)
+    d.setDate(d.getDate() - (DIAS - 1))
+    return d
+}
+
+type FilaVariante = { id: string; name: string; sale_price: number; cpp: number; cost_price: number; stock: number; is_active: boolean; is_public: boolean | null }
+type FilaProducto = {
+    id: string; name: string; sale_price: number; cpp: number; cost_price: number; stock: number; image_url: string | null
+    category_id: string | null; is_active: boolean; is_public: boolean; description: string | null; reference: string | null; created_at: string
+    variantes: FilaVariante[] | null
+}
+type FilaCombo = {
+    id: string; name: string; sale_price: number; image_url: string | null; category_id: string | null; is_active: boolean; is_public: boolean
+    description: string | null; reference: string | null; created_at: string
+    combo_items: { product_id: string | null; variant_id: string | null; quantity: number }[] | null
+}
+type FilaVenta = { product_id: string | null; variant_id: string | null; combo_id: string | null; quantity: number; unit_price: number; sales: { created_at: string } | { created_at: string }[] | null }
+
+const n = (x: unknown) => Number(x) || 0
+
+/** sale_items de la ventana, de a 1000 (el tope de Supabase por consulta) */
+async function ventasDeLaVentana(storeId: string, desde: Date): Promise<FilaVenta[]> {
+    const filas: FilaVenta[] = []
+    for (let pagina = 0; ; pagina++) {
+        const { data, error } = await supabase.from('sale_items')
+            .select('product_id, variant_id, combo_id, quantity, unit_price, sales!inner(created_at)')
+            .eq('store_id', storeId).gte('sales.created_at', desde.toISOString())
+            .order('id').range(pagina * 1000, pagina * 1000 + 999)
+        if (error) throw error
+        filas.push(...((data ?? []) as unknown as FilaVenta[]))
+        if (!data || data.length < 1000) return filas
+    }
+}
+
+async function cargar(storeId: string): Promise<DatosCatalogo> {
+    const desde = inicioVentana()
+    const hace3Dias = new Date(Date.now() - 3 * 86400000).toISOString()
+
+    const [productosR, combosR, tiendaR, estadosR, ventasFilas] = await Promise.all([
+        supabase.from('products')
+            .select('id, name, sale_price, cpp, cost_price, stock, image_url, category_id, is_active, is_public, description, reference, created_at, variantes:product_variants(id, name, sale_price, cpp, cost_price, stock, is_active, is_public)')
+            .eq('store_id', storeId),
+        supabase.from('combos')
+            .select('id, name, sale_price, image_url, category_id, is_active, is_public, description, reference, created_at, combo_items(product_id, variant_id, quantity)')
+            .eq('store_id', storeId),
+        supabase.from('stores')
+            .select('id, name, logo_url, catalog_public, product_categories(id, name, sort_order), pedidos(id, cliente_nombre, created_at)')
+            .eq('id', storeId)
+            .eq('pedidos.estado', 'nuevo').gte('pedidos.created_at', hace3Dias)
+            .single(),
+        supabase.rpc('toul_estado_stock'),
+        ventasDeLaVentana(storeId, desde),
+    ])
+    if (productosR.error) throw productosR.error
+    if (combosR.error) throw combosR.error
+    if (tiendaR.error) throw tiendaR.error
+    if (estadosR.error) throw estadosR.error
+
+    // Agotado / pocas de cada producto y presentación
+    const estadoDe = new Map<string, EstadoStock>()
+    for (const e of (estadosR.data ?? []) as { product_id: string; variant_id: string | null; estado: EstadoStock }[]) {
+        estadoDe.set(e.variant_id ?? e.product_id, e.estado)
+    }
+
+    const productoDeVariante = new Map<string, string>()
+    const items: Item[] = []
+
+    for (const p of (productosR.data ?? []) as unknown as FilaProducto[]) {
+        const variantes: Variante[] = (p.variantes ?? []).filter(v => v.is_active).map(v => {
+            productoDeVariante.set(v.id, p.id)
+            return {
+                id: v.id, productoId: p.id, nombre: v.name, precio: n(v.sale_price),
+                costo: n(v.cpp) || n(v.cost_price), stock: n(v.stock), publica: v.is_public !== false,
+                estado: estadoDe.get(v.id) ?? null,
+            }
+        }).sort((a, b) => a.precio - b.precio || a.nombre.localeCompare(b.nombre, 'es'))
+        for (const v of p.variantes ?? []) productoDeVariante.set(v.id, p.id)
+        items.push({
+            clave: `p:${p.id}`, id: p.id, tipo: variantes.length ? 'variantes' : 'simple',
+            nombre: p.name, imagen: p.image_url, categoriaId: p.category_id,
+            activo: p.is_active, publico: p.is_public, descripcion: p.description ?? '', referencia: p.reference ?? '',
+            creado: p.created_at, precio: n(p.sale_price), costo: n(p.cpp) || n(p.cost_price), stock: n(p.stock),
+            estado: estadoDe.get(p.id) ?? null,
+            variantes: variantes.length ? variantes : undefined,
+        })
+    }
+
+    for (const c of (combosR.data ?? []) as unknown as FilaCombo[]) {
+        items.push({
+            clave: `c:${c.id}`, id: c.id, tipo: 'combo', nombre: c.name, imagen: c.image_url, categoriaId: c.category_id,
+            activo: c.is_active, publico: c.is_public, descripcion: c.description ?? '', referencia: c.reference ?? '',
+            creado: c.created_at, precio: n(c.sale_price), costo: 0, stock: 0, estado: null,
+            combo: (c.combo_items ?? []).map(ci => ({
+                productoId: ci.product_id ?? productoDeVariante.get(ci.variant_id ?? '') ?? '',
+                varianteId: ci.variant_id, cantidad: n(ci.quantity) || 1,
+            })),
+        })
+    }
+
+    // Últimos 14 días. Unidades: lo suelto + lo que salió dentro de combos
+    // (igual que toul_unidades_vendidas, la fuente de Inventario). Plata: solo
+    // lo suelto; la plata del combo queda en el combo (SPEC §10.2)
+    const partesDe = new Map(items.filter(i => i.tipo === 'combo').map(i => [i.id, i.combo ?? []]))
+    const hoy0 = new Date(); hoy0.setHours(0, 0, 0, 0)
+    const ventas: Record<string, Ventas> = {}
+    const sumar = (clave: string, dia: number, unidades: number, plata: number) => {
+        const v = (ventas[clave] ??= { dias: Array(DIAS).fill(0), unidades: 0, plata: 0 })
+        v.dias[dia] += unidades
+        v.unidades += unidades
+        v.plata += plata
+    }
+    for (const f of ventasFilas) {
+        const venta = Array.isArray(f.sales) ? f.sales[0] : f.sales
+        if (!venta) continue
+        const d = new Date(venta.created_at); d.setHours(0, 0, 0, 0)
+        const atras = Math.round((hoy0.getTime() - d.getTime()) / 86400000)
+        const dia = Math.min(DIAS - 1, Math.max(0, DIAS - 1 - atras))
+        const cantidad = n(f.quantity)
+        if (f.combo_id) {
+            sumar(`c:${f.combo_id}`, dia, cantidad, cantidad * n(f.unit_price))
+            for (const parte of partesDe.get(f.combo_id) ?? []) {
+                if (parte.productoId) sumar(`p:${parte.productoId}`, dia, parte.cantidad * cantidad, 0)
+            }
+        } else if (f.product_id) {
+            sumar(`p:${f.product_id}`, dia, cantidad, cantidad * n(f.unit_price))
+        }
+    }
+
+    const t = tiendaR.data as unknown as {
+        id: string; name: string; logo_url: string | null; catalog_public: boolean | null
+        product_categories: { id: string; name: string; sort_order: number | null }[] | null
+        pedidos: { id: string; cliente_nombre: string; created_at: string }[] | null
+    }
+    const tienda: Tienda = {
+        id: t.id, nombre: t.name, logo: t.logo_url, publica: !!t.catalog_public,
+        categorias: (t.product_categories ?? [])
+            .sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0) || a.name.localeCompare(b.name, 'es'))
+            .map(c => ({ id: c.id, nombre: c.name })),
+        pedidosNuevos: (t.pedidos ?? [])
+            .sort((a, b) => b.created_at.localeCompare(a.created_at))
+            .map(p => ({ id: p.id, cliente: p.cliente_nombre, creado: p.created_at })),
+    }
+
+    return { tienda, items, ventas }
+}
+
+/** Todo el catálogo. `activo` en falso no pide nada (la otra vista está en pantalla) */
+export function useCatalogo(storeId: string | null, activo: boolean) {
+    return useSWR(activo && storeId ? ['catalogo-nuevo', storeId] : null, ([, id]) => cargar(id as string), {
+        revalidateOnFocus: false,
+        dedupingInterval: 30_000,
+        keepPreviousData: true,
+    })
+}
+
+/* ══════════════════════════════════════════════════════════════
+   Guardar. Cada función lanza el error tal cual; la pantalla lo
+   explica con explainError.
+   ══════════════════════════════════════════════════════════════ */
+
+async function comprimir(file: File, maxAncho = 1200): Promise<File> {
+    return new Promise(resolve => {
+        const img = new Image()
+        const url = URL.createObjectURL(file)
+        img.onload = () => {
+            const canvas = document.createElement('canvas')
+            const ratio = Math.min(1, maxAncho / img.width)
+            canvas.width = img.width * ratio
+            canvas.height = img.height * ratio
+            canvas.getContext('2d')!.drawImage(img, 0, 0, canvas.width, canvas.height)
+            canvas.toBlob(blob => {
+                URL.revokeObjectURL(url)
+                resolve(blob ? new File([blob], file.name.replace(/\.[^.]+$/, '.jpg'), { type: 'image/jpeg' }) : file)
+            }, 'image/jpeg', 0.82)
+        }
+        img.onerror = () => { URL.revokeObjectURL(url); resolve(file) }
+        img.src = url
+    })
+}
+
+/** Sube la foto al mismo lugar de siempre y devuelve su dirección pública */
+export async function subirFoto(storeId: string, file: File): Promise<string> {
+    const lista = await comprimir(file)
+    const path = `${storeId}/${Date.now()}.jpg`
+    const { error } = await supabase.storage.from('product-images').upload(path, lista, { upsert: false, contentType: 'image/jpeg' })
+    if (error) throw error
+    return supabase.storage.from('product-images').getPublicUrl(path).data.publicUrl
+}
+
+export async function crearCategoria(storeId: string, nombre: string): Promise<Categoria> {
+    const { data, error } = await supabase.from('product_categories')
+        .insert({ store_id: storeId, name: nombre.trim() }).select('id, name').single()
+    if (error) throw error
+    return { id: data.id, nombre: data.name }
+}
+
+export interface NuevoBase {
+    nombre: string
+    categoriaId: string | null
+    imagen: string | null
+    publico: boolean
+    descripcion: string
+    referencia: string
+}
+
+/** Producto de un solo precio. Las unidades de hoy entran como Inventario inicial */
+export async function crearSimple(storeId: string, base: NuevoBase, precio: number, costo: number, unidades: number): Promise<string> {
+    const { data, error } = await supabase.from('products').insert({
+        store_id: storeId, name: base.nombre.trim(), category_id: base.categoriaId,
+        sale_price: Math.round(precio), cost_price: Math.round(costo), cpp: Math.round(costo), stock: 0,
+        image_url: base.imagen, is_active: true, is_public: base.publico,
+        description: base.descripcion.trim() || null, reference: base.referencia.trim() || null,
+    }).select('id').single()
+    if (error) throw error
+    if (unidades > 0) {
+        const { error: e2 } = await supabase.rpc('toul_stock_inicial', {
+            p_product_id: data.id, p_variant_id: null, p_cantidad: Math.round(unidades), p_costo: Math.round(costo),
+        })
+        if (e2) throw e2
+    }
+    return data.id
+}
+
+export async function crearConPresentaciones(base: NuevoBase, atributo: string, presentaciones: { nombre: string; precio: number }[]): Promise<string> {
+    const { data, error } = await supabase.rpc('toul_create_variant_product', {
+        payload: {
+            name: base.nombre.trim(), categoryId: base.categoriaId, imageUrl: base.imagen,
+            description: base.descripcion.trim(), reference: base.referencia.trim(), isPublic: base.publico,
+            attributes: [atributo],
+            variants: presentaciones.map(p => ({ name: p.nombre, price: Math.round(p.precio), cost: 0 })),
+        },
+    })
+    if (error) throw error
+    return (data as { productId: string }).productId
+}
+
+const partesPayload = (partes: ItemCombo[]) =>
+    partes.map(p => ({ productId: p.varianteId ? null : p.productoId, variantId: p.varianteId, quantity: p.cantidad }))
+
+export async function crearCombo(storeId: string, base: NuevoBase, precio: number, partes: ItemCombo[]): Promise<string> {
+    const { data, error } = await supabase.from('combos').insert({
+        store_id: storeId, name: base.nombre.trim(), sale_price: Math.round(precio), image_url: base.imagen,
+        category_id: base.categoriaId, is_active: true, is_public: base.publico,
+    }).select('id').single()
+    if (error) throw error
+    const { error: e2 } = await supabase.rpc('toul_guardar_combo', {
+        payload: {
+            comboId: data.id, name: base.nombre.trim(), categoryId: base.categoriaId, price: Math.round(precio),
+            imageUrl: base.imagen, description: base.descripcion.trim(), reference: base.referencia.trim(),
+            isPublic: base.publico, items: partesPayload(partes),
+        },
+    })
+    if (e2) {
+        // Sin lo que trae no queda un combo a medias
+        await supabase.from('combos').delete().eq('id', data.id)
+        throw e2
+    }
+    return data.id
+}
+
+export interface Edicion {
+    nombre: string
+    precio: number
+    categoriaId: string | null
+    descripcion: string
+    referencia: string
+    imagen: string | null
+    variantes: { id: string | null; nombre: string; precio: number; publica: boolean }[] | null
+    partes: ItemCombo[] | null
+}
+
+export async function guardarEdicion(storeId: string, item: Item, e: Edicion): Promise<void> {
+    if (item.tipo === 'combo') {
+        const { error } = await supabase.rpc('toul_guardar_combo', {
+            payload: {
+                comboId: item.id, name: e.nombre.trim(), categoryId: e.categoriaId, price: Math.round(e.precio),
+                imageUrl: e.imagen, description: e.descripcion.trim(), reference: e.referencia.trim(),
+                isPublic: item.publico, items: partesPayload(e.partes ?? []),
+            },
+        })
+        if (error) throw error
+        return
+    }
+
+    const cambios: Record<string, unknown> = {
+        name: e.nombre.trim(), category_id: e.categoriaId, image_url: e.imagen,
+        description: e.descripcion.trim() || null, reference: e.referencia.trim() || null,
+    }
+    if (item.tipo === 'simple') cambios.sale_price = Math.round(e.precio)
+    const { error } = await supabase.from('products').update(cambios).eq('id', item.id)
+    if (error) throw error
+
+    if (item.tipo === 'variantes' && e.variantes) {
+        const antes = new Map((item.variantes ?? []).map(v => [v.id, v]))
+        const trabajos: PromiseLike<{ error: unknown }>[] = []
+        for (const v of e.variantes) {
+            const nombre = v.nombre.trim()
+            if (!nombre) continue
+            const previa = v.id ? antes.get(v.id) : null
+            if (previa) {
+                if (previa.nombre !== nombre || previa.precio !== v.precio || previa.publica !== v.publica) {
+                    trabajos.push(supabase.from('product_variants')
+                        .update({ name: nombre, sale_price: Math.round(v.precio), is_public: v.publica }).eq('id', previa.id))
+                }
+            } else {
+                trabajos.push(supabase.from('product_variants').insert({
+                    store_id: storeId, product_id: item.id, name: nombre, sale_price: Math.round(v.precio),
+                    cost_price: 0, cpp: 0, is_active: true, is_public: v.publica,
+                }))
+            }
+        }
+        for (const r of await Promise.all(trabajos)) if (r.error) throw r.error
+    }
+}
+
+/** Esconder (archivar) o volver a mostrar: sale de Catálogo, POS e Inventario */
+export async function cambiarActivo(item: Item, activo: boolean) {
+    const { error } = item.tipo === 'combo'
+        ? await supabase.rpc('toul_set_combo_active', { p_combo_id: item.id, p_active: activo })
+        : await supabase.rpc('toul_set_product_active', { p_product_id: item.id, p_active: activo })
+    if (error) throw error
+}
+
+/** "En tu tienda": solo la tienda del cliente */
+export async function cambiarEnTienda(item: Item, publico: boolean) {
+    const { error } = await supabase.from(item.tipo === 'combo' ? 'combos' : 'products')
+        .update({ is_public: publico }).eq('id', item.id)
+    if (error) throw error
+}

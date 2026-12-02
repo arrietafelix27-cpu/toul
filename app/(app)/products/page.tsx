@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useMemo, useState, useSyncExternalStore } from 'react'
 import Link from 'next/link'
 import useSWR from 'swr'
 import dynamic from 'next/dynamic'
@@ -16,6 +16,8 @@ import { CatalogCard, CATALOG_CARD_CSS, type CatalogCardData } from '@/component
 import { PANEL_CSS } from '@/components/dashboard/panelStyles'
 import { buildSignalContext, computeProductSignal, getSignalStyle, type SignalContext } from '@/lib/products/signals'
 import { estadoDelProducto, type EstadoStock } from '@/lib/inventory/calculos'
+import { CatalogoCelular } from '@/components/catalogo/CatalogoCelular'
+import cat from '@/components/catalogo/catalogo.module.css'
 
 const ShareCatalogSheet = dynamic(() => import('@/components/products/ShareCatalogSheet').then(m => m.ShareCatalogSheet), { ssr: false })
 const CategoriesModal = dynamic(() => import('@/components/products/CategoriesModal').then(m => m.CategoriesModal), { ssr: false })
@@ -100,9 +102,41 @@ async function fetchSaleItems(storeId: string) {
 
 /* ── Pantalla ───────────────────────────────────────────── */
 
+/* ── Página ─────────────────────────────────────────────────
+   En celular, el Catálogo nuevo; en PC, el de hoy hasta la Fase 2.
+   Cuál se ve lo decide el CSS desde el primer cuadro (sin parpadeo).
+   Cada vista pide sus datos solo si es la que está en pantalla, así
+   nada se carga dos veces. */
+
+const PC = '(min-width: 768px)'
+function suscribirPantalla(avisar: () => void) {
+    const mq = window.matchMedia(PC)
+    mq.addEventListener('change', avisar)
+    return () => mq.removeEventListener('change', avisar)
+}
+/** null mientras no se sabe (en el servidor): entonces no se pide nada */
+function usePantallaPC(): boolean | null {
+    return useSyncExternalStore(suscribirPantalla, () => window.matchMedia(PC).matches, () => null)
+}
+
 export default function ProductsPage() {
+    const { data: store } = useStore()
+    const esPC = usePantallaPC()
+    return (
+        <>
+            <div className={cat.soloCelular}>
+                <CatalogoCelular storeId={store?.id ?? null} activo={esPC === false} />
+            </div>
+            <div className={cat.soloPC}>
+                <CatalogoPC activo={esPC === true} />
+            </div>
+        </>
+    )
+}
+
+function CatalogoPC({ activo }: { activo: boolean }) {
     const { data: store, error: storeError, isLoading: storeLoading, mutate: recargarTienda } = useStore()
-    const storeId = store?.id || null
+    const storeId = activo ? store?.id || null : null
 
     const { data: products, error: productsError, isLoading: productsLoading, mutate: recargarProductos } = useToulData<Product>(
         'products', storeId,
