@@ -1,14 +1,21 @@
 'use client'
 
 import Link from 'next/link'
-import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
+import type { KeyedMutator } from 'swr'
 import s from './catalogo.module.css'
 import { IcoAlerta, IcoCheck, IcoDerecha, IcoLupa, IcoMas, IcoOrdenar } from '@/components/pos/ui/Iconos'
 import { SinInternet } from '@/components/ui/SinInternet'
 import { explainError } from '@/lib/errors'
-import { cambiarActivo, cambiarEnTienda, useCatalogo, type DatosCatalogo, type Item, type Variante } from '@/lib/catalogo/datos'
-import { ORDENES, infoTarjeta, tonoDe, formaDe, type Busqueda } from '@/lib/catalogo/formato'
-import { Arte, Figura, IcoWhatsapp, Tarjeta, cx, fondoHero } from './Tarjeta'
+import {
+    aplicarEdicion, aplicarEnTienda, cambiarActivo, cambiarEnTienda, guardarEdicion, leerCopia, useCatalogo,
+    type DatosCatalogo, type Edicion, type Item, type Variante,
+} from '@/lib/catalogo/datos'
+import { ORDENES, infoTarjeta, tonoDe, formaDe, type Busqueda, type InfoTarjeta } from '@/lib/catalogo/formato'
+import { CURVA, DURACION, RESORTES, curvaDe, proyectar, quieto, variablesMovimiento } from '@/lib/motion/resorte'
+import { mover } from '@/lib/motion/movil'
+import { estadoFlip, pintarFlip, useArrastre, useCapa, useMovil, usePresion, type Caja, type EstadoFlip } from '@/lib/motion/hooks'
+import { Figura, IcoWhatsapp, Tarjeta, cx, fondoHero, precargarHero } from './Tarjeta'
 import { Detalle } from './Detalle'
 import { Editar } from './Editar'
 import { Crear } from './Crear'
@@ -17,13 +24,21 @@ import { Crear } from './Crear'
    Catálogo · celular (prototipos/catalogo-celular.html)
    Base (cuadrícula) → detalle con morph de ida y vuelta → editar
    por la derecha. Crear es una hoja de 4 pasos.
+
+   Todo se mueve con resortes (lib/motion): se puede interrumpir a
+   mitad de camino y arranca desde donde va, con su velocidad.
    ══════════════════════════════════════════════════════════════ */
 
-type Morph = { item: Item; x: number; y: number; w: number; h: number; r: number; s: number; hacia?: { x: number; y: number; w: number; h: number } }
-type Aviso = { id: number; texto: string; tono: 'ok' | 'aviso' } | null
+type Aviso = { id: number; texto: string; tono: 'ok' | 'aviso'; sale: boolean } | null
+type EstadoMorph = EstadoFlip & { f: number }
 
 const TODOS = 'todos', COMBOS = 'combos', ESCONDIDOS = 'escondidos'
-const DURA_MORPH = 620
+const ALTO_HERO = 380
+const FIGURA_TARJETA = 64, FIGURA_HERO = 180
+const entre01 = (n: number) => Math.max(0, Math.min(1, n))
+
+/** La cascada de entrada de la cuadrícula pasa una sola vez por sesión */
+let yaEntro = false
 
 function haceCuanto(iso: string) {
     const min = Math.max(1, Math.round((Date.now() - new Date(iso).getTime()) / 60000))
@@ -36,12 +51,26 @@ function haceCuanto(iso: string) {
 
 const iniciales = (nombre: string) => nombre.split(/\s+/).filter(Boolean).map(w => w[0]).join('').slice(0, 2).toUpperCase()
 
+const tarjetaDe = (clave: string) =>
+    document.querySelector<HTMLElement>(`[data-clave="${CSS.escape(clave)}"] [data-th]`)
+
 export function CatalogoCelular({ storeId, activo }: { storeId: string | null; activo: boolean }) {
-    const { data, error, mutate } = useCatalogo(storeId, activo)
+    // La copia guardada deja pedir el catálogo sin esperar a saber la tienda
+    const [copia] = useState(() => (typeof window === 'undefined' ? null : leerCopia()))
+    const id = storeId ?? copia?.storeId ?? null
+    const { data, error, mutate } = useCatalogo(id, activo, copia && copia.storeId === id ? copia.datos : undefined)
+
+    useLayoutEffect(() => {
+        if (document.getElementById('toul-movimiento')) return
+        const st = document.createElement('style')
+        st.id = 'toul-movimiento'
+        st.textContent = variablesMovimiento()
+        document.head.appendChild(st)
+    }, [])
 
     if (error && !data) return <div className={cx(s.cat, s.base)}><div style={{ paddingTop: 80 }}><SinInternet onRetry={() => mutate()} que="tu catálogo" /></div></div>
-    if (!data || !storeId) return <Esqueleto />
-    return <Pantalla datos={data} storeId={storeId} recargar={mutate} />
+    if (!data || !id) return <Esqueleto />
+    return <Pantalla datos={data} storeId={id} mutar={mutate} />
 }
 
 function Esqueleto() {
@@ -62,10 +91,28 @@ function Esqueleto() {
     )
 }
 
-function Pantalla({ datos, storeId, recargar }: {
+/** La cuadrícula aparte: abrir un producto no la vuelve a pintar */
+const Rejilla = memo(function Rejilla({ filas, infos, nuevo, entrada, alAbrir }: {
+    filas: Item[]
+    infos: Map<string, InfoTarjeta>
+    nuevo: string | null
+    entrada: boolean
+    alAbrir: (item: Item, e: MouseEvent<HTMLButtonElement>) => void
+}) {
+    return (
+        <>
+            {filas.map((item, i) => (
+                <Tarjeta key={item.clave} item={item} info={infos.get(item.clave)!} entrada={entrada && i < 8 ? i : null}
+                    nuevo={item.clave === nuevo} prioridad={i < 4} alAbrir={alAbrir} />
+            ))}
+        </>
+    )
+})
+
+function Pantalla({ datos, storeId, mutar }: {
     datos: DatosCatalogo
     storeId: string
-    recargar: () => Promise<unknown>
+    mutar: KeyedMutator<DatosCatalogo>
 }) {
     const { tienda, items, ventas } = datos
 
@@ -74,26 +121,47 @@ function Pantalla({ datos, storeId, recargar }: {
     const [orden, setOrden] = useState(0)
     const [sel, setSel] = useState<string | null>(null)
     const [ultimo, setUltimo] = useState<string | null>(null)
-    const [fantasma, setFantasma] = useState<string | null>(null)
-    const [morph, setMorph] = useState<Morph | null>(null)
+    const [morph, setMorph] = useState<{ item: Item; src: string | null } | null>(null)
     const [editando, setEditando] = useState(false)
     const [vecesEditar, setVecesEditar] = useState(0)
     const [creando, setCreando] = useState(false)
     const [vecesCrear, setVecesCrear] = useState(0)
     const [nuevo, setNuevo] = useState<string | null>(null)
     const [aviso, setAviso] = useState<Aviso>(null)
+    const [entrada, setEntrada] = useState(() => !yaEntro)
+
+    const baseRef = useRef<HTMLDivElement>(null)
+    const gridRef = useRef<HTMLDivElement>(null)
+    const detRef = useRef<HTMLElement>(null)
     const heroRef = useRef<HTMLDivElement>(null)
     const detScrollRef = useRef<HTMLDivElement>(null)
-    const relojes = useRef<ReturnType<typeof setTimeout>[]>([])
-    const relojAviso = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+    const morphRef = useRef<HTMLDivElement>(null)
+    const morphFigRef = useRef<HTMLSpanElement>(null)
+    const morphImgRef = useRef<HTMLImageElement>(null)
+    const edlRef = useRef<HTMLElement>(null)
+    const bordeRef = useRef<HTMLElement | null>(null)
+    const veloRef = useRef<HTMLDivElement>(null)
+    const relojAviso = useRef<ReturnType<typeof setTimeout>[]>([])
+    const origen = useRef<{ clave: string } | null>(null)
+    const enVuelo = useRef<string | null>(null)
+    const velEditar = useRef(0)
+    const datosRef = useRef(datos)
+    useLayoutEffect(() => { datosRef.current = datos })
 
-    useEffect(() => () => { relojes.current.forEach(clearTimeout); clearTimeout(relojAviso.current) }, [])
-    const luego = (fn: () => void, ms: number) => { relojes.current.push(setTimeout(fn, ms)) }
+    useEffect(() => {
+        yaEntro = true
+        const t = setTimeout(() => setEntrada(false), 700)
+        return () => { clearTimeout(t); relojAviso.current.forEach(clearTimeout) }
+    }, [])
 
     const avisar = useCallback((texto: string, tono: 'ok' | 'aviso' = 'ok') => {
-        setAviso({ id: Date.now(), texto, tono })
-        clearTimeout(relojAviso.current)
-        relojAviso.current = setTimeout(() => setAviso(null), 2700)
+        relojAviso.current.forEach(clearTimeout)
+        const id = Date.now()
+        setAviso({ id, texto, tono, sale: false })
+        relojAviso.current = [
+            setTimeout(() => setAviso(a => (a && a.id === id ? { ...a, sale: true } : a)), 2400),
+            setTimeout(() => setAviso(a => (a && a.id === id ? null : a)), 2400 + DURACION.salida),
+        ]
     }, [])
 
     /* Buscar productos y presentaciones (para combos) */
@@ -109,11 +177,13 @@ function Pantalla({ datos, storeId, recargar }: {
     }, [items])
 
     const porClave = useMemo(() => new Map(items.map(i => [i.clave, i])), [items])
+    const porClaveRef = useRef(porClave)
+    useLayoutEffect(() => { porClaveRef.current = porClave })
     const infos = useMemo(() => new Map(items.map(i => [i.clave, infoTarjeta(i, buscar)])), [items, buscar])
 
     /* Chips: Todos, las categorías que tienen algo, Combos y Escondidos */
-    const vivos = items.filter(i => i.activo)
-    const escondidos = items.filter(i => !i.activo)
+    const vivos = useMemo(() => items.filter(i => i.activo), [items])
+    const escondidos = useMemo(() => items.filter(i => !i.activo), [items])
     const catCombos = tienda.categorias.find(c => c.nombre.trim().toLowerCase() === 'combos')
     const chips = useMemo(() => {
         const usadas = new Set(vivos.map(i => i.categoriaId))
@@ -149,93 +219,225 @@ function Pantalla({ datos, storeId, recargar }: {
         })
     }, [items, catActual, q, orden, infos, ventas, nuevo, catCombos])
 
-    /* ── Abrir y cerrar con morph ─────────────────────────── */
+    /* ── Reacomodo (FLIP): filtrar, buscar u ordenar no salta ──
+       Se mide dónde se ve cada tarjeta antes del cambio; después, las que
+       siguen se deslizan a su lugar y las nuevas aparecen. Si llega otro
+       cambio a mitad, cada una parte desde donde va. */
+    const antes = useRef<Map<string, DOMRect> | null>(null)
+    const capturar = useCallback(() => {
+        const g = gridRef.current
+        if (!g || quieto()) return
+        const m = new Map<string, DOMRect>()
+        const alto = window.innerHeight
+        g.querySelectorAll<HTMLElement>('[data-fl]').forEach(el => {
+            const r = el.getBoundingClientRect()
+            if (r.bottom > -120 && r.top < alto + 120) m.set(el.dataset.fl!, r)
+        })
+        antes.current = m
+    }, [])
+    useLayoutEffect(() => {
+        const previo = antes.current
+        antes.current = null
+        const g = gridRef.current
+        if (!previo || !g) return
+        const { easing, ms } = curvaDe(RESORTES.reacomodo)
+        const alto = window.innerHeight
+        g.querySelectorAll<HTMLElement>('[data-fl]').forEach(el => {
+            el.getAnimations().forEach(a => { if (a.id === 'fl') a.cancel() })
+            const r = el.getBoundingClientRect()
+            if (r.bottom < -120 || r.top > alto + 120) return
+            const a = previo.get(el.dataset.fl!)
+            if (a) {
+                const dx = a.left - r.left, dy = a.top - r.top
+                if (Math.abs(dx) < 1 && Math.abs(dy) < 1) return
+                el.animate([{ transform: `translate3d(${dx}px, ${dy}px, 0)` }, { transform: 'none' }], { duration: ms, easing, id: 'fl' })
+            } else {
+                el.animate([{ opacity: 0, transform: 'scale(.96)' }, { opacity: 1, transform: 'none' }], { duration: DURACION.cruce, easing: CURVA.salida, id: 'fl' })
+            }
+        })
+    }, [filas])
+
+    /* ── Capas que se mueven con resorte ───────────────────── */
+    // Detalle: la cuadrícula baja a .94 y se oscurece; el detalle aparece
+    const movDetalle = useMovil({ d: 0 }, () => [
+        [baseRef.current, v => ({ transform: quieto() ? 'none' : mover(0, 0, 1 - 0.06 * entre01(v.d)), opacity: String(1 - 0.5 * entre01(v.d)) })],
+        [detRef.current, v => ({ opacity: String(entre01(v.d)) })],
+    ])
+    // Editar: entra por la derecha; el detalle se corre 30 % y se oscurece
+    const movEditar = useMovil({ e: 0 }, () => {
+        const w = window.innerWidth, q0 = quieto()
+        return [
+            [detRef.current, v => ({ transform: q0 ? 'none' : mover(-0.3 * w * entre01(v.e)) })],
+            [veloRef.current, v => ({ opacity: String(0.45 * entre01(v.e)) })],
+            [edlRef.current, v => (q0 ? { transform: 'none', opacity: String(entre01(v.e)) } : { transform: mover(w * (1 - v.e)), opacity: '1' })],
+        ]
+    })
+    // La copia que vuela entre la tarjeta y el hero
+    const movMorph = useMovil<EstadoMorph>({ x: 0, y: 0, s: 1, cx: 0, cy: 0, r: 0, f: 1 }, () => [
+        [morphRef.current, v => pintarFlip(v)],
+        [morphFigRef.current, v => ({ transform: `scale(${v.f})` })],
+    ])
+
+    const base = () => ({ w: window.innerWidth, h: ALTO_HERO })
+    const estadoTarjeta = (c: Caja): EstadoMorph => {
+        const e = estadoFlip(c, base(), 24)
+        return { ...e, f: FIGURA_TARJETA / (FIGURA_HERO * e.s) }
+    }
+    const estadoHero = (c: Caja): EstadoMorph => ({ ...estadoFlip(c, base(), 0), f: 1 })
+    /** Dónde queda la tarjeta cuando la cuadrícula vuelve a tamaño normal */
+    const cajaFinal = (th: HTMLElement): Caja => {
+        const c = th.getBoundingClientRect()
+        const sc = quieto() ? 1 : 1 - 0.06 * entre01(movDetalle.valor().d)
+        const cx0 = window.innerWidth / 2, cy0 = window.innerHeight / 2
+        return { left: cx0 + (c.left - cx0) / sc, top: cy0 + (c.top - cy0) / sc, width: c.width / sc, height: c.height / sc }
+    }
+    const mostrarCopia = (si: boolean) => { if (morphRef.current) morphRef.current.dataset.vivo = String(si) }
+    const mostrarHero = (si: boolean) => { if (heroRef.current) heroRef.current.style.opacity = si ? '1' : '0' }
+    const fantasma = (clave: string | null, si: boolean) => {
+        const th = clave ? tarjetaDe(clave) : null
+        if (!th) return
+        if (si) th.dataset.fantasma = ''
+        else delete th.dataset.fantasma
+    }
+
+    const animarDetalle = async (entrar: boolean): Promise<boolean> => {
+        const r = RESORTES.morph
+        if (entrar) {
+            const clave = origen.current?.clave ?? null
+            const th = clave ? tarjetaDe(clave) : null
+            if (!clave || !th || quieto()) return movDetalle.ir({ d: 1 }, r)
+            mostrarHero(false)
+            if (enVuelo.current !== clave || !movMorph.moviendose) {
+                // Otra tarjeta venía volviendo: se termina de una
+                if (enVuelo.current && enVuelo.current !== clave) fantasma(enVuelo.current, false)
+                const img = morphImgRef.current
+                if (img?.decode) await Promise.race([img.decode().catch(() => {}), new Promise(res => setTimeout(res, 60))])
+                movMorph.saltar(estadoTarjeta(th.getBoundingClientRect()))
+            }
+            enVuelo.current = clave
+            mostrarCopia(true)
+            fantasma(clave, true)
+            const hero: Caja = { left: 0, top: 0, width: window.innerWidth, height: ALTO_HERO }
+            const [llego, abierto] = await Promise.all([movMorph.ir(estadoHero(hero), r), movDetalle.ir({ d: 1 }, r)])
+            if (llego) { mostrarHero(true); mostrarCopia(false) }
+            return abierto
+        }
+        const clave = enVuelo.current ?? origen.current?.clave ?? null
+        const th = clave ? tarjetaDe(clave) : null
+        const hero = heroRef.current?.getBoundingClientRect()
+        const volando = movMorph.moviendose && enVuelo.current === clave
+        if (!clave || !th || quieto() || (!volando && (!hero || hero.bottom <= 80))) {
+            mostrarCopia(false)
+            if (clave) fantasma(clave, false)
+            enVuelo.current = null
+            return movDetalle.ir({ d: 0 }, r)
+        }
+        if (!volando && hero) {
+            movMorph.saltar(estadoHero(hero))
+            enVuelo.current = clave
+            mostrarCopia(true)
+            mostrarHero(false)
+        }
+        fantasma(clave, true)
+        const [llego, cerrado] = await Promise.all([movMorph.ir(estadoTarjeta(cajaFinal(th)), r), movDetalle.ir({ d: 0 }, r)])
+        if (llego) { fantasma(clave, false); mostrarCopia(false); enVuelo.current = null }
+        return cerrado
+    }
+    const detVivo = useCapa(sel !== null, animarDetalle)
+
+    const edVivo = useCapa(editando, entrar => {
+        const v = velEditar.current
+        velEditar.current = 0
+        return movEditar.ir({ e: entrar ? 1 : 0 }, RESORTES.empuje, v ? { velocidad: { e: v } } : {})
+    })
+    // Volver de Editar deslizando desde el borde izquierdo
+    useArrastre(bordeRef, editando, {
+        empezar: (dx, dy) => dx > 0 && Math.abs(dx) > Math.abs(dy),
+        mover: dx => movEditar.saltar({ e: entre01(1 - dx / window.innerWidth) }),
+        soltar: (dx, _dy, vx) => {
+            const w = window.innerWidth
+            if (dx + proyectar(vx) > w / 2) { velEditar.current = -vx / w; setEditando(false) }
+            else movEditar.ir({ e: 1 }, RESORTES.empuje, { velocidad: { e: -vx / w } })
+        },
+    })
+    useLayoutEffect(() => { bordeRef.current = edlRef.current?.querySelector<HTMLElement>(`.${s.borde}`) ?? null })
+
+    // Al apoyar el dedo: respuesta en el mismo cuadro y la foto grande del detalle se empieza a bajar
+    usePresion(`.${s.cat} button, .${s.cat} a`, el => {
+        const clave = el.dataset.clave
+        if (clave) precargarHero(porClaveRef.current.get(clave)?.imagen ?? null)
+    })
+
+    /* ── Abrir y cerrar ─────────────────────────────────────── */
     const abrir = useCallback((item: Item, e: MouseEvent<HTMLButtonElement>) => {
-        relojes.current.forEach(clearTimeout); relojes.current = []
-        const th = e.currentTarget.querySelector('[data-th]')
-        if (detScrollRef.current) detScrollRef.current.scrollTop = 0
+        const img = e.currentTarget.querySelector<HTMLImageElement>('[data-th] img')
+        origen.current = { clave: item.clave }
+        // Si otra tarjeta venía volviendo, su copia se cambia por esta
+        setMorph(m => (m && m.item.clave === item.clave && enVuelo.current === item.clave ? m : { item, src: img?.currentSrc || null }))
         setUltimo(item.clave); setSel(item.clave); setEditando(false)
-        const quieto = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-        if (!th || quieto) { setMorph(null); setFantasma(null); return }
-        const r = th.getBoundingClientRect()
-        const m: Morph = { item, x: r.left, y: r.top, w: r.width, h: r.height, r: 24, s: 1 }
-        setFantasma(item.clave); setMorph(m)
-        luego(() => setMorph({ ...m, x: 0, y: 0, w: window.innerWidth, h: 380, r: 0, s: 2.8 }), 30)
-        luego(() => { setMorph(null); setFantasma(null) }, DURA_MORPH)
     }, [])
 
-    const cerrar = useCallback(() => {
-        relojes.current.forEach(clearTimeout); relojes.current = []
-        const clave = sel
-        const item = clave ? porClave.get(clave) : null
-        const hero = heroRef.current?.getBoundingClientRect()
-        const card = clave ? document.querySelector(`[data-clave="${clave}"] [data-th]`) : null
-        const quieto = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-        setEditando(false)
-        if (!item || !hero || !card || hero.bottom <= 80 || quieto) {
-            setSel(null); setFantasma(null); setMorph(null); return
-        }
-        // La cuadrícula está achicada a .94 desde el centro: se compensa
-        const c = card.getBoundingClientRect(), sc = 0.94
-        const cx0 = window.innerWidth / 2, cy0 = window.innerHeight / 2
-        const L = cx0 + (c.left - cx0) / sc, T = cy0 + (c.top - cy0) / sc
-        const m: Morph = { item, x: hero.left, y: hero.top, w: hero.width, h: hero.height, r: 0, s: 2.8, hacia: { x: L, y: T, w: c.width / sc, h: c.height / sc } }
-        setMorph(m); setSel(null); setFantasma(clave)
-        luego(() => setMorph({ ...m, ...m.hacia!, r: 24, s: 1 }), 30)
-        luego(() => { setMorph(null); setFantasma(null) }, DURA_MORPH)
-    }, [sel, porClave])
+    const cerrar = useCallback(() => { setEditando(false); setSel(null) }, [])
 
     const detalle = (sel ?? ultimo) ? porClave.get((sel ?? ultimo)!) ?? null : null
 
     /* ── Acciones ──────────────────────────────────────────── */
-    const cambiarTienda = useCallback(async () => {
+    const cambiarTienda = useCallback(() => {
         if (!detalle) return
-        const publico = !detalle.publico
-        try {
-            await cambiarEnTienda(detalle, publico)
-            await recargar()
-            avisar(publico ? 'Ya sale en tu tienda' : 'Ya no sale en tu tienda')
-        } catch (err) { avisar(explainError(err, 'No se pudo cambiar.'), 'aviso') }
-    }, [detalle, recargar, avisar])
+        const item = detalle, publico = !item.publico
+        mutar(async () => { await cambiarEnTienda(item, publico); return undefined }, {
+            optimisticData: d => aplicarEnTienda(d ?? datosRef.current, item, publico),
+            rollbackOnError: true, populateCache: false, revalidate: true,
+        }).then(() => avisar(publico ? 'Ya sale en tu tienda' : 'Ya no sale en tu tienda'),
+            err => avisar(explainError(err, 'No se pudo cambiar.'), 'aviso'))
+    }, [detalle, mutar, avisar])
 
     const esconder = useCallback(async () => {
         if (!detalle) return
         try {
             await cambiarActivo(detalle, false)
-            await recargar()
-            setEditando(false); setSel(null); setFantasma(null); setMorph(null)
+            await mutar()
+            setEditando(false); setSel(null)
             avisar('Escondido · lo encuentras en Escondidos')
         } catch (err) { avisar(explainError(err, 'No se pudo esconder.'), 'aviso') }
-    }, [detalle, recargar, avisar])
+    }, [detalle, mutar, avisar])
 
     const mostrar = useCallback(async () => {
         if (!detalle) return
         try {
             await cambiarActivo(detalle, true)
-            await recargar()
+            await mutar()
             setCat(TODOS)
             avisar('Volvió a Catálogo, POS e Inventario')
         } catch (err) { avisar(explainError(err, 'No se pudo volver a mostrar.'), 'aviso') }
-    }, [detalle, recargar, avisar])
+    }, [detalle, mutar, avisar])
+
+    // Guardar: el cambio se ve de una; si el servidor falla, se deshace con aviso
+    const guardarCambios = useCallback((item: Item, ed: Edicion) => {
+        setEditando(false)
+        mutar(async () => { await guardarEdicion(storeId, item, ed); return undefined }, {
+            optimisticData: d => aplicarEdicion(d ?? datosRef.current, item, ed),
+            rollbackOnError: true, populateCache: false, revalidate: true,
+        }).then(() => avisar('Cambios guardados'),
+            err => avisar(explainError(err, 'No se pudieron guardar los cambios.'), 'aviso'))
+    }, [mutar, storeId, avisar])
 
     const abrirEditar = useCallback(() => { setVecesEditar(v => v + 1); setEditando(true) }, [])
     const cerrarEditar = useCallback(() => setEditando(false), [])
-    const guardado = useCallback(() => { setEditando(false); recargar() }, [recargar])
     const abrirCrear = useCallback(() => { setVecesCrear(v => v + 1); setCreando(true) }, [])
     const cerrarCrear = useCallback(() => setCreando(false), [])
     const creado = useCallback(async (clave: string) => {
-        await recargar()
+        await mutar()
         setCreando(false); setNuevo(clave); setCat(TODOS); setOrden(0); setQ('')
         avisar('Producto creado')
-    }, [recargar, avisar])
-    const recargarCategorias = useCallback(() => { recargar() }, [recargar])
+    }, [mutar, avisar])
+    const recargarCategorias = useCallback(() => { mutar() }, [mutar])
 
     const pedidos = tienda.pedidosNuevos
-    const m = morph
 
     return (
         <>
-            <div className={cx(s.cat, s.base)} data-fuera={!!sel} aria-hidden={!!sel} inert={!!sel}>
+            <div ref={baseRef} className={cx(s.cat, s.base)} aria-hidden={!!sel} inert={!!sel}>
                 <div className={s.cabeza}>
                     <h1 className={s.titulo}>Catálogo</h1>
                     <div className={s.dosBotones}>
@@ -256,15 +458,19 @@ function Pantalla({ datos, storeId, recargar }: {
                     <div className={s.filaBuscar}>
                         <label className={s.field} style={{ flex: 1, minHeight: 50, borderRadius: 16 }}>
                             <span style={{ color: 'var(--c-t45)', display: 'flex' }}><IcoLupa /></span>
-                            <input aria-label="Buscar producto" placeholder="Buscar producto o referencia" value={q} onChange={e => setQ(e.target.value)} enterKeyHint="search" />
+                            <input aria-label="Buscar producto" placeholder="Buscar producto o referencia" value={q}
+                                onChange={e => { capturar(); setQ(e.target.value) }} enterKeyHint="search" />
                         </label>
                         <button className={cx(s.circ, s.pr)} style={{ width: 50, height: 50, borderRadius: 16 }} aria-label={`Ordenar. Ahora: ${ORDENES[orden]}`}
-                            onClick={() => { const n = (orden + 1) % ORDENES.length; setOrden(n); avisar(ORDENES[n]) }}>
+                            onClick={() => { const n = (orden + 1) % ORDENES.length; capturar(); setOrden(n); avisar(ORDENES[n]) }}>
                             <IcoOrdenar />
                         </button>
                     </div>
                     <div className={cx(s.sc, s.chips)}>
-                        {chips.map(c => <button key={c.id} className={s.chip} data-on={catActual === c.id} onClick={() => setCat(c.id)}>{c.nombre}</button>)}
+                        {chips.map(c => (
+                            <button key={c.id} className={s.chip} data-on={catActual === c.id}
+                                onClick={() => { if (c.id !== catActual) { capturar(); setCat(c.id) } }}>{c.nombre}</button>
+                        ))}
                     </div>
                 </div>
 
@@ -283,38 +489,35 @@ function Pantalla({ datos, storeId, recargar }: {
                             <span style={{ color: 'var(--c-t50)', display: 'flex' }}><IcoDerecha size={18} /></span>
                         </div>
                     )}
-                    <div className={s.grid}>
-                        {filas.map((item, i) => (
-                            <Tarjeta key={item.clave} item={item} info={infos.get(item.clave)!} indice={i}
-                                nuevo={item.clave === nuevo} oculta={fantasma === item.clave} alAbrir={abrir} />
-                        ))}
+                    <div ref={gridRef} className={s.grid}>
+                        <Rejilla filas={filas} infos={infos} nuevo={nuevo} entrada={entrada} alAbrir={abrir} />
                     </div>
                     {filas.length === 0 && <div className={s.vacio}>No hay productos aquí</div>}
                 </div>
             </div>
 
-            <Detalle item={detalle} abierto={!!sel} ventas={detalle ? ventas[detalle.clave] : undefined} buscar={buscar}
-                ocultarHero={!!m} heroRef={heroRef} scrollRef={detScrollRef} alVolver={cerrar} alEditar={abrirEditar}
+            <Detalle item={detalle} abierto={!!sel} vivo={detVivo} capaRef={detRef} ventas={detalle ? ventas[detalle.clave] : undefined} buscar={buscar}
+                heroRef={heroRef} scrollRef={detScrollRef} alVolver={cerrar} alEditar={abrirEditar}
                 alCambiarTienda={cambiarTienda} alMostrar={mostrar} />
 
-            {m && (
-                <div className={cx(s.cat, s.morph)} aria-hidden="true"
-                    style={{ left: m.x, top: m.y, width: m.w, height: m.h, borderRadius: m.r, background: m.item.imagen ? 'var(--toul-bg)' : fondoHero(tonoDe(m.item.id)) }}>
-                    {m.item.imagen
-                        ? <Arte item={m.item} ancho={64} />
-                        : <span style={{ transform: `scale(${m.s})` }}><Figura forma={formaDe(m.item)} tono={tonoDe(m.item.id)} ancho={64} /></span>}
-                </div>
-            )}
+            <div ref={morphRef} className={cx(s.cat, s.morph)} aria-hidden="true"
+                style={{ width: '100vw', height: ALTO_HERO, background: morph?.src ? 'var(--toul-bg)' : morph ? fondoHero(tonoDe(morph.item.id)) : undefined }}>
+                {morph && (morph.src
+                    // eslint-disable-next-line @next/next/no-img-element
+                    ? <img ref={morphImgRef} className={s.foto} src={morph.src} alt="" decoding="sync" draggable={false} />
+                    : <span ref={morphFigRef}><Figura forma={formaDe(morph.item)} tono={tonoDe(morph.item.id)} ancho={FIGURA_HERO} /></span>)}
+            </div>
 
-            <Editar key={`ed-${vecesEditar}`} item={editando || vecesEditar ? detalle : null} abierto={editando} categorias={tienda.categorias}
-                items={items} buscar={buscar} storeId={storeId} alCerrar={cerrarEditar} alGuardado={guardado}
-                alEsconder={esconder} avisar={avisar} />
+            <div ref={veloRef} className={s.edVelo} data-vivo={edVivo} aria-hidden="true" />
+            <Editar item={edVivo ? detalle : null} abierto={editando} vivo={edVivo} veces={vecesEditar} capaRef={edlRef}
+                categorias={tienda.categorias} items={items} buscar={buscar} storeId={storeId} alCerrar={cerrarEditar}
+                alGuardar={guardarCambios} alEsconder={esconder} avisar={avisar} />
 
-            <Crear key={`cr-${vecesCrear}`} abierto={creando} storeId={storeId} categorias={tienda.categorias} items={items}
+            <Crear abierto={creando} veces={vecesCrear} fondoRef={baseRef} storeId={storeId} categorias={tienda.categorias} items={items}
                 buscar={buscar} alCerrar={cerrarCrear} alCreado={creado} alCategoria={recargarCategorias} avisar={avisar} />
 
             {aviso && (
-                <div key={aviso.id} className={cx(s.cat, s.toast)} role="status" aria-live="polite" data-tono={aviso.tono}>
+                <div key={aviso.id} className={cx(s.cat, s.toast)} role="status" aria-live="polite" data-tono={aviso.tono} data-sale={aviso.sale}>
                     {aviso.tono === 'aviso' ? <IcoAlerta size={14} /> : <IcoCheck size={14} grosor={3} />}
                     {aviso.texto}
                 </div>

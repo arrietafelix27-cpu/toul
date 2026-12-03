@@ -236,13 +236,56 @@ async function cargar(storeId: string): Promise<DatosCatalogo> {
     return { tienda, items, ventas }
 }
 
+/* Copia del último catálogo en este equipo: al volver a abrir la app los
+   productos salen en la primera pintura y se actualizan solos detrás.
+   Empieza por "toul": se borra al cambiar de cuenta (limpiarCuenta). */
+const COPIA = 'toul-catalogo-copia'
+
+export function leerCopia(): { storeId: string; datos: DatosCatalogo } | null {
+    try {
+        const c = JSON.parse(localStorage.getItem(COPIA) ?? 'null')
+        return c && typeof c.storeId === 'string' && c.datos?.items ? c : null
+    } catch { return null }
+}
+
+function guardarCopia(storeId: string, datos: DatosCatalogo) {
+    try { localStorage.setItem(COPIA, JSON.stringify({ storeId, datos, t: Date.now() })) } catch { /* sin espacio o bloqueado */ }
+}
+
 /** Todo el catálogo. `activo` en falso no pide nada (la otra vista está en pantalla) */
-export function useCatalogo(storeId: string | null, activo: boolean) {
+export function useCatalogo(storeId: string | null, activo: boolean, copia: DatosCatalogo | undefined) {
     return useSWR(activo && storeId ? ['catalogo-nuevo', storeId] : null, ([, id]) => cargar(id as string), {
         revalidateOnFocus: false,
         dedupingInterval: 30_000,
         keepPreviousData: true,
+        fallbackData: activo ? copia : undefined,
+        onSuccess: datos => { if (storeId) guardarCopia(storeId, datos) },
     })
+}
+
+/** Lo que se ve apenas se toca Guardar (el servidor confirma detrás) */
+export function aplicarEdicion(d: DatosCatalogo, item: Item, e: Edicion): DatosCatalogo {
+    const nuevo: Item = {
+        ...item, nombre: e.nombre.trim(), categoriaId: e.categoriaId, imagen: e.imagen,
+        descripcion: e.descripcion.trim(), referencia: e.referencia.trim(),
+    }
+    if (item.tipo !== 'variantes') nuevo.precio = Math.round(e.precio)
+    if (item.tipo === 'combo') nuevo.combo = (e.partes ?? []).map(p => ({ ...p }))
+    if (item.tipo === 'variantes' && e.variantes) {
+        const antes = new Map((item.variantes ?? []).map(v => [v.id, v]))
+        nuevo.variantes = e.variantes.filter(v => v.nombre.trim()).map((v, i): Variante => {
+            const previa = v.id ? antes.get(v.id) : undefined
+            return previa
+                ? { ...previa, nombre: v.nombre.trim(), precio: Math.round(v.precio), publica: v.publica }
+                : { id: `nueva-${i}`, productoId: item.id, nombre: v.nombre.trim(), precio: Math.round(v.precio), costo: 0, stock: 0, publica: v.publica, estado: 'agotado' }
+        }).sort((a, b) => a.precio - b.precio || a.nombre.localeCompare(b.nombre, 'es'))
+    }
+    return { ...d, items: d.items.map(i => (i.clave === item.clave ? nuevo : i)) }
+}
+
+/** El interruptor "En tu tienda" cambia apenas se toca */
+export function aplicarEnTienda(d: DatosCatalogo, item: Item, publico: boolean): DatosCatalogo {
+    return { ...d, items: d.items.map(i => (i.clave === item.clave ? { ...i, publico } : i)) }
 }
 
 /* ══════════════════════════════════════════════════════════════

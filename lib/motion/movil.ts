@@ -1,0 +1,153 @@
+/* ══════════════════════════════════════════════════════════════
+   Movil: mueve uno o varios elementos con un resorte.
+
+   El estado es un grupo de números (x, escala, progreso...). Cada
+   elemento dice cómo se pinta con esos números (solo transform y
+   opacity, o clip-path para las esquinas). Todos se mueven con la
+   misma curva, así que van juntos.
+
+   Se puede cambiar de destino a mitad de camino: arranca desde donde
+   está en ese instante y conserva su velocidad (nada de saltos).
+   Un gesto puede mover el estado con `saltar` y al soltar entregar
+   su velocidad a `ir`.
+   ══════════════════════════════════════════════════════════════ */
+
+import { curvaDe, posicion, quieto, velocidad, type Resorte } from './resorte'
+
+export type Estado = Record<string, number>
+export type Pintor<T extends Estado> = [Element | null | undefined, (v: T) => Keyframe]
+
+function aplicar(el: Element, kf: Keyframe) {
+    const st = (el as HTMLElement).style
+    for (const [k, v] of Object.entries(kf)) {
+        if (k === 'offset' || k === 'easing' || k === 'composite') continue
+        ;(st as unknown as Record<string, string>)[k] = v == null ? '' : String(v)
+    }
+}
+
+export class Movil<T extends Estado> {
+    private desde: T
+    private hasta: T
+    private resorte: Resorte | null = null
+    private v0 = 0
+    private ms = 0
+    private inicio = 0
+    private anims: Animation[] = []
+    private turno = 0
+    private pintores: () => Pintor<T>[]
+
+    constructor(inicial: T, pintores: () => Pintor<T>[]) {
+        this.desde = { ...inicial }
+        this.hasta = { ...inicial }
+        this.pintores = pintores
+    }
+
+    cambiarPintores(p: () => Pintor<T>[]) { this.pintores = p }
+
+    /** Segundos desde que arrancó el movimiento actual */
+    private transcurrido(): number {
+        const a = this.anims[0]
+        const t = a && typeof a.currentTime === 'number' ? a.currentTime : performance.now() - this.inicio
+        return Math.max(0, Math.min(this.ms, t)) / 1000
+    }
+
+    get moviendose(): boolean { return this.anims.length > 0 }
+
+    /** Dónde está ahora mismo (también a mitad de camino) */
+    valor(): T {
+        if (!this.resorte || !this.anims.length) return { ...this.hasta }
+        const p = posicion(this.resorte, this.transcurrido(), this.v0)
+        const v = {} as Record<string, number>
+        for (const k in this.hasta) v[k] = this.desde[k] + (this.hasta[k] - this.desde[k]) * p
+        return v as T
+    }
+
+    /** Velocidad actual de cada número (unidades por segundo) */
+    rapidez(): T {
+        const v = {} as Record<string, number>
+        const dp = this.resorte && this.anims.length ? velocidad(this.resorte, this.transcurrido(), this.v0) : 0
+        for (const k in this.hasta) v[k] = (this.hasta[k] - this.desde[k]) * dp
+        return v as T
+    }
+
+    get destino(): T { return { ...this.hasta } }
+
+    private detener() {
+        this.turno++
+        const anims = this.anims
+        this.anims = []
+        return anims
+    }
+
+    /** Pone el estado sin animar (gestos que siguen el dedo) */
+    saltar(v: T) {
+        const viejas = this.detener()
+        this.desde = { ...v }
+        this.hasta = { ...v }
+        this.resorte = null
+        for (const [el, pintar] of this.pintores()) if (el) aplicar(el, pintar(v))
+        for (const a of viejas) a.cancel()
+    }
+
+    /**
+     * Va hacia `destino` con el resorte. Devuelve true si llegó, false si
+     * otro movimiento lo interrumpió. `velocidad` (unidades/s) es la del
+     * dedo al soltar; si no viene, conserva la que traía.
+     */
+    ir(destino: T, resorte: Resorte, opciones: { velocidad?: Partial<T> } = {}): Promise<boolean> {
+        const actual = this.valor()
+        const traia = opciones.velocidad ?? this.rapidez()
+        const viejas = this.detener()
+        const turno = this.turno
+
+        // Velocidad normalizada: lo que traía, proyectado sobre el nuevo recorrido
+        let num = 0, den = 0
+        for (const k in destino) {
+            const d = destino[k] - actual[k]
+            num += (traia[k] ?? 0) * d
+            den += d * d
+        }
+        const v0 = den > 1e-6 ? Math.max(-40, Math.min(40, num / den)) : 0
+
+        this.desde = { ...actual }
+        this.hasta = { ...destino }
+        this.resorte = resorte
+        this.v0 = v0
+
+        const pintores = this.pintores()
+        // Deja puesto donde está para que cancelar lo viejo no haga saltar nada
+        for (const [el, pintar] of pintores) if (el) aplicar(el, pintar(actual))
+        for (const a of viejas) a.cancel()
+
+        if (den <= 1e-6) {
+            for (const [el, pintar] of pintores) if (el) aplicar(el, pintar(destino))
+            this.resorte = null
+            return Promise.resolve(true)
+        }
+
+        const suave = quieto()
+        const curva = suave ? { easing: 'ease-out', ms: 200 } : curvaDe(resorte, v0)
+        this.ms = curva.ms
+        this.inicio = performance.now()
+        this.anims = pintores.filter(([el]) => el).map(([el, pintar]) =>
+            (el as Element).animate([pintar(actual), pintar(destino)], { duration: curva.ms, easing: curva.easing, fill: 'both' }))
+
+        const primera = this.anims[0]
+        if (!primera) return Promise.resolve(true)
+        return primera.finished.then(() => {
+            if (turno !== this.turno) return false
+            const anims = this.detener()
+            for (const [el, pintar] of pintores) if (el) aplicar(el, pintar(destino))
+            for (const a of anims) a.cancel()
+            this.resorte = null
+            return true
+        }, () => false)
+    }
+}
+
+/* ── Atajos para pintar ─────────────────────────────────────── */
+
+/** translate3d + escala (uniforme o por eje) */
+export function mover(x = 0, y = 0, s = 1, sy?: number): string {
+    return `translate3d(${x}px, ${y}px, 0) scale(${s}${sy === undefined ? '' : `, ${sy}`})`
+}

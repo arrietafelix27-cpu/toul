@@ -1,17 +1,18 @@
 'use client'
 
-import { useMemo, useRef, useState, type ChangeEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type RefObject } from 'react'
 import s from './catalogo.module.css'
-import { IcoIzquierda, IcoLupa, IcoMas, IcoMenos } from '@/components/pos/ui/Iconos'
+import { IcoCheck, IcoIzquierda, IcoLupa, IcoMas, IcoMenos } from '@/components/pos/ui/Iconos'
 import { explainError } from '@/lib/errors'
-import { guardarEdicion, subirFoto, type Categoria, type Edicion, type Item, type ItemCombo } from '@/lib/catalogo/datos'
+import { subirFoto, type Categoria, type Edicion, type Item, type ItemCombo } from '@/lib/catalogo/datos'
 import { digitos, miles, plata, porSeparado, type Busqueda } from '@/lib/catalogo/formato'
 import { Arte, IcoOjo, IcoOjoTachado, cx, fondoDe, fondoHero } from './Tarjeta'
 import { tonoDe } from '@/lib/catalogo/formato'
 
 /* ══════════════════════════════════════════════════════════════
-   Editar: entra por la derecha encima del detalle.
-   "Guardar cambios" está gris hasta que algo cambia.
+   Editar: entra por la derecha encima del detalle (el resorte y el
+   gesto de volver viven en CatalogoCelular). "Guardar cambios" está
+   gris hasta que algo cambia; al tocarlo el cambio se ve de una.
    ══════════════════════════════════════════════════════════════ */
 
 export type Avisar = (texto: string, tono?: 'ok' | 'aviso') => void
@@ -57,7 +58,7 @@ export function FilasElegir({ items, partes, busqueda, alCambiar }: {
                 )
                 return (
                     <div key={`${f.item.id}-${f.varianteId}`} className={s.prow2}>
-                        <span className={s.rt} style={{ background: fondoDe(f.item) }}><Arte item={f.item} ancho={26} /></span>
+                        <span className={s.rt} style={{ background: fondoDe(f.item) }}><Arte item={f.item} ancho={26} tam="mini" /></span>
                         <span style={{ flex: 1, minWidth: 0 }}>
                             <span className={s.n1}>{f.item.nombre}</span>
                             <span className={s.sm} style={{ display: 'block' }}>
@@ -67,7 +68,7 @@ export function FilasElegir({ items, partes, busqueda, alCambiar }: {
                         {actual ? (
                             <span className={s.step}>
                                 <button className={s.sb} onClick={() => cambiar(actual.cantidad - 1)} aria-label="Quitar uno"><IcoMenos size={14} grosor={2.8} /></button>
-                                <span className={s.q}>{actual.cantidad}</span>
+                                <span key={actual.cantidad} className={s.q}>{actual.cantidad}</span>
                                 <button className={s.sb} onClick={() => cambiar(actual.cantidad + 1)} aria-label="Agregar uno"><IcoMas size={14} grosor={2.8} /></button>
                             </span>
                         ) : (
@@ -80,34 +81,40 @@ export function FilasElegir({ items, partes, busqueda, alCambiar }: {
     )
 }
 
-export function Editar({ item, abierto, categorias, items, buscar, storeId, alCerrar, alGuardado, alEsconder, avisar }: {
+export function Editar({ item, abierto, vivo, veces, capaRef, categorias, items, buscar, storeId, alCerrar, alGuardar, alEsconder, avisar }: {
     item: Item | null
     abierto: boolean
+    /** Montado (abierto o terminando de salir) */
+    vivo: boolean
+    /** Cada vez que se abre, el formulario arranca de cero */
+    veces: number
+    capaRef: RefObject<HTMLElement | null>
     categorias: Categoria[]
     items: Item[]
     buscar: Busqueda
     storeId: string
     alCerrar: () => void
-    alGuardado: () => void
+    alGuardar: (item: Item, ed: Edicion) => void
     alEsconder: () => Promise<void>
     avisar: Avisar
 }) {
     return (
-        <section className={cx(s.cat, s.edl)} data-on={abierto} aria-hidden={!abierto} inert={!abierto} aria-label="Editar producto">
-            {item && <Formulario item={item} categorias={categorias} items={items} buscar={buscar} storeId={storeId}
-                alCerrar={alCerrar} alGuardado={alGuardado} alEsconder={alEsconder} avisar={avisar} />}
+        <section ref={capaRef} className={cx(s.cat, s.edl)} data-on={abierto} data-vivo={vivo} aria-hidden={!abierto} inert={!abierto} aria-label="Editar producto">
+            {item && vivo && <Formulario key={veces} item={item} categorias={categorias} items={items} buscar={buscar} storeId={storeId}
+                alCerrar={alCerrar} alGuardar={alGuardar} alEsconder={alEsconder} avisar={avisar} />}
+            <div className={s.borde} aria-hidden="true" />
         </section>
     )
 }
 
-function Formulario({ item, categorias, items, buscar, storeId, alCerrar, alGuardado, alEsconder, avisar }: {
+function Formulario({ item, categorias, items, buscar, storeId, alCerrar, alGuardar, alEsconder, avisar }: {
     item: Item
     categorias: Categoria[]
     items: Item[]
     buscar: Busqueda
     storeId: string
     alCerrar: () => void
-    alGuardado: () => void
+    alGuardar: (item: Item, ed: Edicion) => void
     alEsconder: () => Promise<void>
     avisar: Avisar
 }) {
@@ -124,9 +131,14 @@ function Formulario({ item, categorias, items, buscar, storeId, alCerrar, alGuar
     const [sucio, setSucio] = useState(false)
     const [elegir, setElegir] = useState(false)
     const [pq, setPq] = useState('')
-    const [preguntar, setPreguntar] = useState(false)
+    const [preguntar, setPreguntar] = useState<'si' | 'saliendo' | null>(null)
     const [ocupado, setOcupado] = useState(false)
+    const [hecho, setHecho] = useState(false)
+    const [vistaLocal, setVistaLocal] = useState<string | null>(null)
     const archivo = useRef<HTMLInputElement>(null)
+    const reloj = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+    useEffect(() => () => { clearTimeout(reloj.current) }, [])
+    useEffect(() => () => { if (vistaLocal) URL.revokeObjectURL(vistaLocal) }, [vistaLocal])
 
     const cambiar = (o: Partial<Edicion>) => { setEd(e => ({ ...e, ...o })); setSucio(true) }
     const cambiarVariante = (i: number, o: Partial<NonNullable<Edicion['variantes']>[number]>) =>
@@ -134,7 +146,8 @@ function Formulario({ item, categorias, items, buscar, storeId, alCerrar, alGuar
 
     const nota = ed.partes ? notaCombo(ed.partes, ed.precio, buscar) : null
     const ref = item.variantes?.length ? item.variantes.reduce((a, b) => (b.stock > a.stock ? b : a), item.variantes[0]) : null
-    const vistaItem = useMemo(() => ({ ...item, imagen: ed.imagen }), [item, ed.imagen])
+    // Mientras sube, se ve la foto elegida (no se espera al servidor)
+    const vistaItem = useMemo(() => ({ ...item, imagen: vistaLocal ?? ed.imagen }), [item, ed.imagen, vistaLocal])
 
     const puedeGuardar = sucio && !ocupado && ed.nombre.trim().length > 0
         && (item.tipo !== 'combo' || ((ed.partes?.length ?? 0) >= 2 && ed.precio > 0))
@@ -143,32 +156,35 @@ function Formulario({ item, categorias, items, buscar, storeId, alCerrar, alGuar
         const file = e.target.files?.[0]
         e.target.value = ''
         if (!file) return
+        setVistaLocal(URL.createObjectURL(file))
         setOcupado(true)
         try {
             cambiar({ imagen: await subirFoto(storeId, file) })
         } catch (err) {
+            setVistaLocal(null)
             avisar(explainError(err, 'No se pudo subir la foto.'), 'aviso')
         } finally { setOcupado(false) }
     }
 
-    async function guardar() {
-        if (!puedeGuardar) return
-        setOcupado(true)
-        try {
-            await guardarEdicion(storeId, item, ed)
-            setSucio(false)
-            alGuardado()
-            avisar('Cambios guardados')
-        } catch (err) {
-            avisar(explainError(err, 'No se pudieron guardar los cambios.'), 'aviso')
-        } finally { setOcupado(false) }
+    /* El botón confirma con un check y la pantalla vuelve al detalle con el
+       cambio puesto; el servidor guarda detrás y, si falla, se deshace con aviso */
+    function guardar() {
+        if (!puedeGuardar || hecho) return
+        setHecho(true)
+        reloj.current = setTimeout(() => alGuardar(item, ed), 220)
+    }
+
+    const cerrarPregunta = () => {
+        setPreguntar('saliendo')
+        clearTimeout(reloj.current)
+        reloj.current = setTimeout(() => setPreguntar(null), 160)
     }
 
     async function esconder() {
         setOcupado(true)
         try {
             await alEsconder()
-            setPreguntar(false)
+            setPreguntar(null)
         } finally { setOcupado(false) }
     }
 
@@ -177,13 +193,15 @@ function Formulario({ item, categorias, items, buscar, storeId, alCerrar, alGuar
             <div className={s.edCabeza}>
                 <button className={cx(s.circ, s.pr)} onClick={alCerrar} aria-label="Salir sin guardar"><IcoIzquierda /></button>
                 <span style={{ flex: 1, fontSize: 22, fontWeight: 700 }}>Editar</span>
-                <button className={cx(s.hideb, s.pr)} onClick={() => setPreguntar(true)}><IcoOjoTachado size={16} />Esconder</button>
+                <button className={cx(s.hideb, s.pr)} onClick={() => setPreguntar('si')}><IcoOjoTachado size={16} />Esconder</button>
             </div>
 
             <div className={cx(s.sc, s.edScroll)}>
                 <div className={cx(s.sc, s.fotos)}>
                     <span className={s.fotoPrincipal} style={{ background: ed.imagen ? 'var(--c-s5)' : fondoHero(tonoDe(item.id)) }}>
-                        <Arte item={vistaItem} ancho={64} />
+                        <span key={vistaItem.imagen ?? 'sin'} className={cx(s.foto, vistaLocal && s.pop)} style={{ display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                            <Arte item={vistaItem} ancho={64} tam="mini" />
+                        </span>
                         <span className={s.fotoEtiqueta}>Principal</span>
                     </span>
                     <button className={cx(s.fotoBoton, s.pr)} onClick={() => archivo.current?.click()} disabled={ocupado}>
@@ -220,7 +238,7 @@ function Formulario({ item, categorias, items, buscar, storeId, alCerrar, alGuar
                                         onChange={e => cambiarVariante(i, { precio: digitos(e.target.value) })} /></span>
                                     <button className={s.eyeb} data-escondida={!v.publica} onClick={() => cambiarVariante(i, { publica: !v.publica })}
                                         aria-label={v.publica ? `Esconder ${v.nombre}` : `Mostrar ${v.nombre}`}>
-                                        {v.publica ? <IcoOjo /> : <IcoOjoTachado size={20} />}
+                                        <span key={v.publica ? 'si' : 'no'} className={s.icoPop}>{v.publica ? <IcoOjo /> : <IcoOjoTachado size={20} />}</span>
                                     </button>
                                 </div>
                             ))}
@@ -243,7 +261,7 @@ function Formulario({ item, categorias, items, buscar, storeId, alCerrar, alGuar
                                 })
                                 return (
                                     <div key={`${p.productoId}-${p.varianteId}`} className={s.prow2}>
-                                        <span className={s.rt} style={{ background: r ? fondoDe(r.item) : 'var(--c-s5)' }}>{r && <Arte item={r.item} ancho={26} />}</span>
+                                        <span className={s.rt} style={{ background: r ? fondoDe(r.item) : 'var(--c-s5)' }}>{r && <Arte item={r.item} ancho={26} tam="mini" />}</span>
                                         <span style={{ flex: 1, minWidth: 0 }}>
                                             <span className={s.n1}>{r?.item.nombre ?? 'Producto borrado'}</span>
                                             <span className={s.sm} style={{ display: 'block' }}>
@@ -252,7 +270,7 @@ function Formulario({ item, categorias, items, buscar, storeId, alCerrar, alGuar
                                         </span>
                                         <span className={s.step}>
                                             <button className={s.sb} onClick={() => mover(p.cantidad - 1)} aria-label="Quitar uno"><IcoMenos size={14} grosor={2.8} /></button>
-                                            <span className={s.q}>{p.cantidad}</span>
+                                            <span key={p.cantidad} className={s.q}>{p.cantidad}</span>
                                             <button className={s.sb} onClick={() => mover(p.cantidad + 1)} aria-label="Agregar uno"><IcoMas size={14} grosor={2.8} /></button>
                                         </span>
                                     </div>
@@ -310,18 +328,20 @@ function Formulario({ item, categorias, items, buscar, storeId, alCerrar, alGuar
             </div>
 
             <div className={s.savebar}>
-                <button key={sucio ? 'si' : 'no'} className={cx(s.go, sucio && s.pop)} disabled={!puedeGuardar} onClick={guardar}>Guardar cambios</button>
+                <button key={sucio ? 'si' : 'no'} className={cx(s.go, sucio && s.pop)} disabled={!puedeGuardar && !hecho} onClick={guardar}>
+                    {hecho ? <span><IcoCheck size={22} grosor={3} /></span> : 'Guardar cambios'}
+                </button>
             </div>
 
             {preguntar && (
-                <div className={s.ask} onClick={() => !ocupado && setPreguntar(false)}>
+                <div className={s.ask} data-sale={preguntar === 'saliendo'} onClick={() => !ocupado && cerrarPregunta()}>
                     <div onClick={e => e.stopPropagation()} role="dialog" aria-modal="true" aria-label={`¿Esconder ${item.nombre}?`}>
                         <div style={{ fontSize: 22, fontWeight: 700, letterSpacing: -.4 }}>¿Esconder {item.nombre}?</div>
                         <div style={{ fontSize: 15, lineHeight: 1.5, color: 'var(--c-t60)', marginTop: 8 }}>
                             Sale de Catálogo, POS e Inventario. Sus ventas siguen contando y lo puedes volver a mostrar cuando quieras.
                         </div>
                         <div className={s.dosCol} style={{ marginTop: 20 }}>
-                            <button className={s.btn2} onClick={() => setPreguntar(false)} disabled={ocupado}>Cancelar</button>
+                            <button className={s.btn2} onClick={cerrarPregunta} disabled={ocupado}>Cancelar</button>
                             <button className={cx(s.btn2, s.btnRojo)} onClick={esconder} disabled={ocupado}>Esconder</button>
                         </div>
                     </div>

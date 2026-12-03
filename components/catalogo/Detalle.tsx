@@ -6,25 +6,29 @@ import s from './catalogo.module.css'
 import { IcoIzquierda } from '@/components/pos/ui/Iconos'
 import type { Item, Ventas } from '@/lib/catalogo/datos'
 import {
-    curva, costoCombo, formaDe, infoTarjeta, plata, porSeparado, precioParte, puedesArmar,
+    curva, costoCombo, infoTarjeta, plata, porSeparado, precioParte, puedesArmar,
     seAcabaPrimero, nombreParte, tonoDe, unidadesTexto, type Busqueda,
 } from '@/lib/catalogo/formato'
-import { Arte, Figura, IcoTienda, cx, fondoDe, fondoHero } from './Tarjeta'
+import { Arte, ArteHero, IcoTienda, cx, fondoDe, fondoHero } from './Tarjeta'
 
 /* ══════════════════════════════════════════════════════════════
    El detalle: se abre desde la tarjeta (el morph vive en
    CatalogoCelular). Sin línea de tipo arriba del nombre ni rayas.
+   El contenido entra rápido: desde 120 ms, 30 ms entre bloques,
+   350 ms cada uno; barra y curva listas a los ~600 ms.
    ══════════════════════════════════════════════════════════════ */
 
 const SIN_VENTAS: Ventas = { dias: Array(14).fill(0), unidades: 0, plata: 0 }
 const d = (ms: number) => ({ '--d': `${ms}ms` }) as CSSProperties
 
-export function Detalle({ item, abierto, ventas, buscar, ocultarHero, heroRef, scrollRef, alVolver, alEditar, alCambiarTienda, alMostrar }: {
+export function Detalle({ item, abierto, vivo, capaRef, ventas, buscar, heroRef, scrollRef, alVolver, alEditar, alCambiarTienda, alMostrar }: {
     item: Item | null
     abierto: boolean
+    /** Visible (abierto o terminando de cerrar) */
+    vivo: boolean
+    capaRef: RefObject<HTMLElement | null>
     ventas: Ventas | undefined
     buscar: Busqueda
-    ocultarHero: boolean
     heroRef: RefObject<HTMLDivElement | null>
     scrollRef: RefObject<HTMLDivElement | null>
     alVolver: (e: MouseEvent<HTMLButtonElement>) => void
@@ -33,19 +37,18 @@ export function Detalle({ item, abierto, ventas, buscar, ocultarHero, heroRef, s
     alMostrar: () => void
 }) {
     return (
-        <section className={cx(s.cat, s.det)} data-on={abierto} aria-hidden={!abierto} inert={!abierto} aria-label="Detalle del producto">
-            {item && <Contenido key={item.clave} item={item} ventas={ventas ?? SIN_VENTAS} buscar={buscar} ocultarHero={ocultarHero}
+        <section ref={capaRef} className={cx(s.cat, s.det)} data-on={abierto} data-vivo={vivo} aria-hidden={!abierto} inert={!abierto} aria-label="Detalle del producto">
+            {item && vivo && <Contenido key={item.clave} item={item} ventas={ventas ?? SIN_VENTAS} buscar={buscar}
                 heroRef={heroRef} scrollRef={scrollRef} alVolver={alVolver} alEditar={alEditar}
                 alCambiarTienda={alCambiarTienda} alMostrar={alMostrar} />}
         </section>
     )
 }
 
-function Contenido({ item, ventas, buscar, ocultarHero, heroRef, scrollRef, alVolver, alEditar, alCambiarTienda, alMostrar }: {
+function Contenido({ item, ventas, buscar, heroRef, scrollRef, alVolver, alEditar, alCambiarTienda, alMostrar }: {
     item: Item
     ventas: Ventas
     buscar: Busqueda
-    ocultarHero: boolean
     heroRef: RefObject<HTMLDivElement | null>
     scrollRef: RefObject<HTMLDivElement | null>
     alVolver: (e: MouseEvent<HTMLButtonElement>) => void
@@ -96,15 +99,15 @@ function Contenido({ item, ventas, buscar, ocultarHero, heroRef, scrollRef, alVo
     return (
         <>
             <div ref={scrollRef} className={cx(s.sc, s.detScroll)}>
-                <div ref={heroRef} className={s.hero} style={{ background: item.imagen ? 'var(--toul-bg)' : fondoHero(tono), opacity: ocultarHero ? 0 : 1 }}>
-                    {item.imagen ? <Arte item={item} ancho={180} /> : <Figura forma={formaDe(item)} tono={tono} ancho={180} />}
+                <div ref={heroRef} className={s.hero} style={{ background: item.imagen ? 'var(--toul-bg)' : fondoHero(tono) }}>
+                    <ArteHero item={item} />
                 </div>
                 <div className={s.cuerpo} style={{ background: `radial-gradient(100% 280px at 50% 0%, color-mix(in srgb, ${tono} 19%, transparent), color-mix(in srgb, var(--toul-bg) 0%, transparent) 75%), var(--toul-bg)` }}>
-                    <div className={cx(s.up, s.nombreDet)} style={d(200)}>{item.nombre}</div>
-                    <div className={cx(s.up, s.precioDet)} style={{ ...d(240), fontSize: rango ? 34 : 46 }}>{precioTexto}</div>
-                    {!vivo && <div className={cx(s.up, s.crd, s.escondidoAviso)} style={d(260)}>Está escondido. No sale en Catálogo, POS ni Inventario.</div>}
+                    <div className={cx(s.up, s.nombreDet)} style={d(120)}>{item.nombre}</div>
+                    <div className={cx(s.up, s.precioDet)} style={{ ...d(150), fontSize: rango ? 34 : 46 }}>{precioTexto}</div>
+                    {!vivo && <div className={cx(s.up, s.crd, s.escondidoAviso)} style={d(165)}>Está escondido. No sale en Catálogo, POS ni Inventario.</div>}
 
-                    <div className={cx(s.up, s.crd)} style={{ ...d(300), marginTop: 22 }}>
+                    <div className={cx(s.up, s.crd)} style={{ ...d(180), marginTop: 22 }}>
                         <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                             <span className={s.lb}>Ganas por cada uno</span>
                             <span className={s.lb}>{rango && ref ? `En ${ref.nombre}` : ''}</span>
@@ -114,8 +117,10 @@ function Contenido({ item, ventas, buscar, ocultarHero, heroRef, scrollRef, alVo
                             <span className={cx(s.spill, s.pct)}>{pct}%</span>
                         </div>
                         <div className={s.gbar}>
-                            <i className={s.barCosto} style={{ width: `${vende ? Math.max(0, Math.min(100, 100 - pct)) : 0}%` }} />
-                            <i className={s.barGana} style={{ width: `${Math.max(0, Math.min(100, pct))}%` }} />
+                            <span>
+                                <i className={s.barCosto} style={{ width: `${vende ? Math.max(0, Math.min(100, 100 - pct)) : 0}%` }} />
+                                <i className={s.barGana} style={{ width: `${Math.max(0, Math.min(100, pct))}%` }} />
+                            </span>
                         </div>
                         <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 10 }} className={s.lb}>
                             <span>Te cuesta <b style={{ color: 'var(--toul-text)', fontWeight: 600 }}>{plata(cuesta)}</b></span>
@@ -123,7 +128,7 @@ function Contenido({ item, ventas, buscar, ocultarHero, heroRef, scrollRef, alVo
                         </div>
                     </div>
 
-                    <div className={cx(s.up, s.dosCol)} style={{ ...d(360), marginTop: 10 }}>
+                    <div className={cx(s.up, s.dosCol)} style={{ ...d(210), marginTop: 10 }}>
                         <div className={s.crd}>
                             <div className={s.lb}>{t1l}</div>
                             <div className={t1Tono ?? undefined} style={{ fontSize: 30, fontWeight: 700, letterSpacing: -1, marginTop: 6 }}>{t1v}</div>
@@ -136,7 +141,7 @@ function Contenido({ item, ventas, buscar, ocultarHero, heroRef, scrollRef, alVo
                         </div>
                     </div>
 
-                    <div className={cx(s.up, s.crd)} style={{ ...d(420), marginTop: 10, paddingBottom: 0, overflow: 'hidden' }}>
+                    <div className={cx(s.up, s.crd)} style={{ ...d(240), marginTop: 10, paddingBottom: 0, overflow: 'hidden' }}>
                         <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                             <span className={s.lb}>Últimos 14 días</span>
                             <span className={s.lb}>{plata(ventas.plata)}</span>
@@ -144,7 +149,7 @@ function Contenido({ item, ventas, buscar, ocultarHero, heroRef, scrollRef, alVo
                         <div style={{ fontSize: 30, fontWeight: 700, letterSpacing: -1, marginTop: 6 }}>
                             {unidadesTexto(ventas.unidades, 'vendido', 'vendidos')}
                         </div>
-                        <svg viewBox="0 0 350 84" preserveAspectRatio="none" aria-hidden="true"
+                        <svg className={s.curva} viewBox="0 0 350 84" preserveAspectRatio="none" aria-hidden="true"
                             style={{ display: 'block', width: 'calc(100% + 32px)', height: 84, margin: '6px -16px 0' }}>
                             <defs>
                                 <linearGradient id={`sg-${item.id}`} x1="0" y1="0" x2="0" y2="1">
@@ -153,13 +158,13 @@ function Contenido({ item, ventas, buscar, ocultarHero, heroRef, scrollRef, alVo
                                 </linearGradient>
                             </defs>
                             <path className={s.sa} d={area} fill={`url(#sg-${item.id})`} />
-                            <path className={s.sl} d={linea} fill="none" stroke="var(--toul-accent)" strokeWidth="2.5"
-                                strokeLinecap="round" strokeLinejoin="round" pathLength={1} />
+                            <path d={linea} fill="none" stroke="var(--toul-accent)" strokeWidth="2.5"
+                                strokeLinecap="round" strokeLinejoin="round" />
                         </svg>
                     </div>
 
                     {variantes.length > 0 && (
-                        <div className={s.up} style={{ ...d(480), marginTop: 26 }}>
+                        <div className={s.up} style={{ ...d(270), marginTop: 26 }}>
                             <div className={s.h3}>Presentaciones</div>
                             <div className={s.dosCol} style={{ marginTop: 12 }}>
                                 {variantes.map(v => {
@@ -182,7 +187,7 @@ function Contenido({ item, ventas, buscar, ocultarHero, heroRef, scrollRef, alVo
                     )}
 
                     {item.tipo === 'combo' && (
-                        <div className={s.up} style={{ ...d(480), marginTop: 26 }}>
+                        <div className={s.up} style={{ ...d(270), marginTop: 26 }}>
                             <div className={s.h3}>Qué trae</div>
                             <div className={s.crd} style={{ marginTop: 12, display: 'flex', flexDirection: 'column', gap: 12 }}>
                                 {partes.map(p => {
@@ -191,7 +196,7 @@ function Contenido({ item, ventas, buscar, ocultarHero, heroRef, scrollRef, alVo
                                     return (
                                         <div key={`${p.productoId}-${p.varianteId}`} style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
                                             <span className={s.rt} style={{ background: base ? fondoDe(base) : 'var(--c-s5)' }}>
-                                                {base && <Arte item={base} ancho={28} />}
+                                                {base && <Arte item={base} ancho={28} tam="mini" />}
                                             </span>
                                             <span style={{ flex: 1, minWidth: 0 }}>
                                                 <span className={s.n1}>{base?.nombre ?? 'Producto borrado'}</span>
@@ -208,7 +213,7 @@ function Contenido({ item, ventas, buscar, ocultarHero, heroRef, scrollRef, alVo
                     )}
 
                     {vivo && (
-                        <div className={cx(s.up, s.crd)} style={{ ...d(540), marginTop: 26, display: 'flex', alignItems: 'center', gap: 14 }}>
+                        <div className={cx(s.up, s.crd)} style={{ ...d(300), marginTop: 26, display: 'flex', alignItems: 'center', gap: 14 }}>
                             <span className={s.cajita}><IcoTienda /></span>
                             <div style={{ flex: 1, fontSize: 16, fontWeight: 600 }}>En tu tienda</div>
                             <button className={s.tog} role="switch" aria-checked={item.publico} onClick={alCambiarTienda} aria-label="Visible en tu tienda"><i /></button>
@@ -219,7 +224,7 @@ function Contenido({ item, ventas, buscar, ocultarHero, heroRef, scrollRef, alVo
 
             <button className={cx(s.circ, s.pr, s.volver)} onClick={alVolver} aria-label="Volver"><IcoIzquierda /></button>
 
-            <div className={s.barraAbajo}>
+            <div className={cx(s.barraAbajo, s.up)} style={d(200)}>
                 {vivo ? (
                     <div className={s.dosCol}>
                         <Link className={s.btn2} href={item.tipo === 'combo' ? '/inventory' : `/inventory/${item.id}`}>Ver en inventario</Link>

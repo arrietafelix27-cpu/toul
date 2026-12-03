@@ -1,6 +1,9 @@
 'use client'
 
-import { useEffect, useMemo, useRef, useState, type ChangeEvent, type KeyboardEvent } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type KeyboardEvent, type RefObject } from 'react'
+import { RESORTES, caucho, proyectar, quieto } from '@/lib/motion/resorte'
+import { mover } from '@/lib/motion/movil'
+import { useArrastre, useCapa, useMovil } from '@/lib/motion/hooks'
 import s from './catalogo.module.css'
 import { IcoCerrar, IcoCheck, IcoDerecha, IcoIzquierda, IcoLupa, IcoMas } from '@/components/pos/ui/Iconos'
 import { explainError } from '@/lib/errors'
@@ -16,6 +19,9 @@ import { Arte, Figura, ICONO_ATRIBUTO, ICONO_PROPIO, IcoCamara, IcoTrazo, cx, fo
    Crear: hoja de 4 pasos.
    0 ¿Qué vas a crear?  1 Foto y nombre  2 Precio  3 Así lo verán
    "Mostrar en mi tienda" arranca prendido (SPEC §10.5).
+   La hoja sube con resorte y el fondo se achica un poco (como iOS).
+   Se cierra arrastrándola hacia abajo desde arriba o cuando lo de
+   adentro ya está arriba del todo.
    ══════════════════════════════════════════════════════════════ */
 
 const TIPOS = [
@@ -32,8 +38,84 @@ const VALORES: Record<string, string[]> = {
 const EJEMPLOS: Record<string, string> = { 'Tamaño': '30 ml, 50 ml, 100 ml', 'Aroma': 'Coco, Vainilla', 'Color': 'Negro, Blanco', 'Talla': 'S, M, L, XL' }
 const OTRA: Record<string, string> = { 'Tamaño': 'Ej: 75 ml', 'Aroma': 'Ej: Menta', 'Color': 'Ej: Verde', 'Talla': 'Ej: XXL' }
 
-export function Crear({ abierto, storeId, categorias, items, buscar, alCerrar, alCreado, alCategoria, avisar }: {
+type PropsPasos = {
+    storeId: string
+    categorias: Categoria[]
+    items: Item[]
+    buscar: Busqueda
+    alCerrar: () => void
+    alCreado: (clave: string) => void
+    alCategoria: () => void
+    avisar: Avisar
+}
+
+export function Crear({ abierto, veces, fondoRef, alCerrar, ...resto }: PropsPasos & {
     abierto: boolean
+    /** Cada vez que se abre, los pasos arrancan de cero */
+    veces: number
+    /** La pantalla de atrás, que se achica mientras la hoja está arriba */
+    fondoRef: RefObject<HTMLElement | null>
+}) {
+    const capa = useRef<HTMLElement>(null)
+    const pan = useRef<HTMLDivElement>(null)
+    const scr = useRef<HTMLDivElement>(null)
+    const alto = useRef(800)
+    const velSalida = useRef(0)
+    const movil = useMovil({ p: 0 }, () => {
+        // Con "reducir movimiento" la hoja aparece sin desplazarse
+        const q0 = quieto()
+        return [
+            [pan.current, v => (q0 ? { transform: 'none', opacity: String(Math.max(0, Math.min(1, v.p))) } : { transform: mover(0, alto.current * (1 - v.p)), opacity: '1' })],
+            [scr.current, v => ({ opacity: String(Math.max(0, Math.min(1, v.p))) })],
+            [fondoRef.current, v => ({ transform: q0 ? 'none' : mover(0, 0, 1 - 0.06 * Math.max(0, Math.min(1, v.p))) })],
+        ]
+    })
+    const montada = useCapa(abierto, entrar => {
+        const v = velSalida.current
+        velSalida.current = 0
+        return movil.ir({ p: entrar ? 1 : 0 }, RESORTES.hoja, v ? { velocidad: { p: v } } : {})
+    })
+    // Montada cerrada: abajo, sin velo
+    useLayoutEffect(() => {
+        if (!montada || !pan.current) return
+        alto.current = pan.current.getBoundingClientRect().height || 800
+        if (!movil.moviendose && movil.destino.p === 0) movil.saltar({ p: 0 })
+    }, [montada, movil])
+
+    useArrastre(pan, abierto, {
+        empezar: (dx, dy, inicio) => {
+            if (Math.abs(dy) < Math.abs(dx)) return false
+            const desdeArriba = inicio.y - (pan.current?.getBoundingClientRect().top ?? 0) < 64
+            if (desdeArriba) return true
+            if (dy <= 0) return false
+            const scroll = (inicio.objetivo as Element | null)?.closest?.(`.${s.sc}`) as HTMLElement | null
+            return !scroll || scroll.scrollTop <= 0
+        },
+        mover: (_dx, dy) => {
+            const h = alto.current
+            const y = dy >= 0 ? dy : -caucho(-dy, h)
+            movil.saltar({ p: 1 - y / h })
+        },
+        soltar: (_dx, dy, _vx, vy) => {
+            const h = alto.current
+            const va = -vy / h
+            if (dy + proyectar(vy) > h * 0.35) { velSalida.current = va; alCerrar() }
+            else movil.ir({ p: 1 }, RESORTES.hoja, { velocidad: { p: va } })
+        },
+    })
+
+    return (
+        <section ref={capa} className={cx(s.cat, s.sheet)} data-on={abierto} data-vivo={montada} aria-hidden={!abierto} inert={!abierto} aria-label="Nuevo producto">
+            <div ref={scr} className={s.scr} onClick={alCerrar} />
+            <div ref={pan} className={s.pan} role="dialog" aria-modal="true">
+                <span className={s.agarre} aria-hidden="true" />
+                {montada && <Pasos key={veces} alCerrar={alCerrar} {...resto} />}
+            </div>
+        </section>
+    )
+}
+
+function Pasos({ storeId, categorias, items, buscar, alCerrar, alCreado, alCategoria, avisar }: {
     storeId: string
     categorias: Categoria[]
     items: Item[]
@@ -162,9 +244,7 @@ export function Crear({ abierto, storeId, categorias, items, buscar, alCerrar, a
     const tonoNuevo = TIPOS[tipo].tono
 
     return (
-        <section className={cx(s.cat, s.sheet)} data-on={abierto} aria-hidden={!abierto} inert={!abierto} aria-label="Nuevo producto">
-            <div className={s.scr} onClick={alCerrar} />
-            <div className={s.pan} role="dialog" aria-modal="true">
+        <>
                 <div className={s.panCabeza}>
                     <button className={cx(s.circ, s.pr)} onClick={atras} aria-label={paso === 0 ? 'Cerrar' : 'Atrás'} style={{ width: 38, height: 38 }}>
                         {paso === 0 ? <IcoCerrar size={14} /> : <IcoIzquierda size={16} grosor={2.4} />}
@@ -357,9 +437,9 @@ export function Crear({ abierto, storeId, categorias, items, buscar, alCerrar, a
                                                 const r = buscar(p.productoId, p.varianteId)
                                                 return (
                                                     <span key={`${p.productoId}-${p.varianteId}`} className={cx(s.bandeja, s.pop)}>
-                                                        <span className={s.bandejaFoto} style={{ background: r ? fondoDe(r.item) : 'var(--c-s5)' }}>{r && <Arte item={r.item} ancho={20} />}</span>
+                                                        <span className={s.bandejaFoto} style={{ background: r ? fondoDe(r.item) : 'var(--c-s5)' }}>{r && <Arte item={r.item} ancho={20} tam="mini" />}</span>
                                                         <span style={{ fontSize: 14, fontWeight: 600 }}>{r ? r.item.nombre + (r.variante ? ` ${r.variante.nombre}` : '') : ''}</span>
-                                                        <span style={{ fontSize: 14, color: 'var(--toul-accent-claro)', fontWeight: 700 }}>×{p.cantidad}</span>
+                                                        <span key={p.cantidad} className={s.q} style={{ fontSize: 14, color: 'var(--toul-accent-claro)', minWidth: 0 }}>×{p.cantidad}</span>
                                                     </span>
                                                 )
                                             })}
@@ -434,7 +514,6 @@ export function Crear({ abierto, storeId, categorias, items, buscar, alCerrar, a
                         <div className={s.pasoPie}><button className={s.go} disabled={creando} onClick={crear}>Crear producto</button></div>
                     </div>
                 </div>
-            </div>
-        </section>
+        </>
     )
 }

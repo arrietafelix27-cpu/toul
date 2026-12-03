@@ -1,6 +1,7 @@
 'use client'
 
-import { memo, useState, type CSSProperties, type MouseEvent } from 'react'
+import { memo, useLayoutEffect, useRef, useState, type CSSProperties, type MouseEvent } from 'react'
+import { getImageProps } from 'next/image'
 import s from './catalogo.module.css'
 import type { Item } from '@/lib/catalogo/datos'
 import { formaDe, tonoDe, type Forma, type InfoTarjeta } from '@/lib/catalogo/formato'
@@ -49,19 +50,69 @@ export function Figura({ forma, tono, ancho }: { forma: Forma; tono: string; anc
     )
 }
 
-/** Foto del producto o su figura en tono. Llena el contenedor */
 /** Fotos que no cargaron (link roto): se muestra la figura en su lugar */
 const rotas = new Set<string>()
 
-export function Arte({ item, ancho }: { item: Pick<Item, 'id' | 'tipo' | 'imagen' | 'nombre'>; ancho: number }) {
+/* Las fotos se piden al tamaño en que se ven (Next las achica y las guarda):
+   una tarjeta baja ~50 KB y no la foto original de hasta 2 MB */
+export type Tam = 'tarjeta' | 'hero' | 'mini'
+const SIZES: Record<Tam, string> = { tarjeta: '(max-width: 767px) 46vw, 260px', hero: '100vw', mini: '128px' }
+
+export function fotoProps(url: string, tam: Tam) {
+    // Fotos locales (vista previa) o de otro lado: tal cual
+    if (!url.startsWith('https://ufrfpxpdbxqdmjuzkhgw.supabase.co/')) return { src: url }
+    const { props } = getImageProps({ src: url, alt: '', fill: true, sizes: SIZES[tam] })
+    return { src: props.src, srcSet: props.srcSet, sizes: props.sizes }
+}
+
+/** Deja lista (descargada y decodificada) la foto grande del detalle */
+export function precargarHero(url: string | null) {
+    if (!url || rotas.has(url) || typeof Image === 'undefined') return
+    const img = new Image()
+    const p = fotoProps(url, 'hero')
+    if (p.sizes) img.sizes = p.sizes
+    if (p.srcSet) img.srcset = p.srcSet
+    img.src = p.src
+    img.decode?.().catch(() => {})
+}
+
+/** Foto del producto o su figura en tono. Llena el contenedor */
+export function Arte({ item, ancho, tam = 'tarjeta', prioridad = false }: { item: Pick<Item, 'id' | 'tipo' | 'imagen' | 'nombre'>; ancho: number; tam?: Tam; prioridad?: boolean }) {
     const [, repintar] = useState(0)
     if (item.imagen && !rotas.has(item.imagen)) {
         const url = item.imagen
         // eslint-disable-next-line @next/next/no-img-element
-        return <img className={s.foto} src={url} alt="" loading="lazy" decoding="async" draggable={false}
+        return <img className={s.foto} {...fotoProps(url, tam)} alt="" loading={prioridad ? 'eager' : 'lazy'} decoding="async"
+            fetchPriority={prioridad ? 'high' : undefined} draggable={false}
             onError={() => { rotas.add(url); repintar(n => n + 1) }} />
     }
     return <Figura forma={formaDe(item)} tono={tonoDe(item.id)} ancho={ancho} />
+}
+
+/**
+ * Foto del detalle: debajo la de la tarjeta (ya está cargada, así no hay
+ * hueco), encima la grande, que aparece cuando ya está decodificada.
+ */
+export function ArteHero({ item }: { item: Pick<Item, 'id' | 'tipo' | 'imagen' | 'nombre'> }) {
+    const ref = useRef<HTMLImageElement>(null)
+    const [lista, setLista] = useState(false)
+    useLayoutEffect(() => {
+        const img = ref.current
+        if (!img) return
+        let vivo = true
+        const listo = () => { if (vivo) setLista(true) }
+        if (img.complete && img.naturalWidth) img.decode().then(listo, listo)
+        else img.addEventListener('load', () => img.decode().then(listo, listo), { once: true })
+        return () => { vivo = false }
+    }, [])
+    if (!item.imagen || rotas.has(item.imagen)) return <Figura forma={formaDe(item)} tono={tonoDe(item.id)} ancho={180} />
+    return (
+        <>
+            <Arte item={item} ancho={180} />
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img ref={ref} className={cx(s.foto, s.fotoHD)} data-lista={lista} {...fotoProps(item.imagen, 'hero')} alt="" decoding="async" draggable={false} />
+        </>
+    )
 }
 
 export const fondoDe = (item: Pick<Item, 'id' | 'imagen'>) => (item.imagen && !rotas.has(item.imagen) ? 'var(--c-s5)' : fondoTono(tonoDe(item.id)))
@@ -100,20 +151,22 @@ export const ICONO_ATRIBUTO: Record<string, string> = {
 export const ICONO_PROPIO = 'M20.6 13.4l-7.2 7.2a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8zM7.5 7.5h.01'
 export const IcoTrazo = ({ d, size = 22 }: { d: string; size?: number }) => <Linea size={size}><path d={d} /></Linea>
 
-export const Tarjeta = memo(function Tarjeta({ item, info, indice, nuevo, oculta, alAbrir }: {
+export const Tarjeta = memo(function Tarjeta({ item, info, entrada, nuevo, prioridad, alAbrir }: {
     item: Item
     info: InfoTarjeta
-    indice: number
+    /** Turno en la cascada de entrada (solo la primera vez y solo 8 tarjetas) */
+    entrada: number | null
     nuevo: boolean
-    oculta: boolean
+    prioridad: boolean
     alAbrir: (item: Item, e: MouseEvent<HTMLButtonElement>) => void
 }) {
     return (
         <div className={s.depth}>
-            <div className={nuevo ? s.pop : s.cin} style={{ '--i': Math.min(indice, 12) } as CSSProperties}>
+            <div className={cx(s.mueve, nuevo ? s.pop : entrada !== null && s.entra)} data-fl={item.clave}
+                style={entrada !== null ? { '--i': entrada } as CSSProperties : undefined}>
                 <button className={s.card} data-clave={item.clave} onClick={e => alAbrir(item, e)}>
-                    <span className={s.th} data-th="" style={{ background: fondoDe(item), opacity: oculta ? 0 : 1 }}>
-                        <Arte item={item} ancho={64} />
+                    <span className={s.th} data-th="" style={{ background: fondoDe(item) }}>
+                        <Arte item={item} ancho={64} prioridad={prioridad} />
                         {info.etiqueta && (
                             <span className={s.bdg} data-tono={info.tono ?? undefined}><i />{info.etiqueta}</span>
                         )}
