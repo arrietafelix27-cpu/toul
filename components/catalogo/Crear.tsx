@@ -11,14 +11,16 @@ import {
     crearCategoria, crearCombo, crearConPresentaciones, crearSimple, subirFoto,
     type Categoria, type Item, type ItemCombo, type NuevoBase,
 } from '@/lib/catalogo/datos'
-import { digitos, miles, plata, puedesArmar, type Busqueda } from '@/lib/catalogo/formato'
+import { campoPlata, digitos, miles, plata, puedesArmar, type Busqueda } from '@/lib/catalogo/formato'
 import { FilasElegir, notaCombo, type Avisar } from './Editar'
-import { Arte, Figura, ICONO_ATRIBUTO, ICONO_PROPIO, IcoCamara, IcoTrazo, cx, fondoDe, fondoTono } from './Tarjeta'
+import { Arte, Figura, IcoCamara, cx, fondoDe, fondoTono } from './Tarjeta'
 
 /* ══════════════════════════════════════════════════════════════
-   Crear: hoja de 4 pasos.
-   0 ¿Qué vas a crear?  1 Foto y nombre  2 Precio  3 Así lo verán
+   Crear: hoja de 3 pasos.
+   0 ¿Qué vas a crear?  1 Todo en una pantalla  2 Así lo verán
    "Mostrar en mi tienda" arranca prendido (SPEC §10.5).
+   Las unidades de hoy entran como Inventario inicial, también por
+   presentación (SPEC §11).
    La hoja sube con resorte y el fondo se achica un poco (como iOS).
    Se cierra arrastrándola hacia abajo desde arriba o cuando lo de
    adentro ya está arriba del todo.
@@ -35,7 +37,6 @@ const VALORES: Record<string, string[]> = {
     'Color': ['Negro', 'Blanco', 'Rosado', 'Azul'],
     'Talla': ['S', 'M', 'L', 'XL'],
 }
-const EJEMPLOS: Record<string, string> = { 'Tamaño': '30 ml, 50 ml, 100 ml', 'Aroma': 'Coco, Vainilla', 'Color': 'Negro, Blanco', 'Talla': 'S, M, L, XL' }
 const OTRA: Record<string, string> = { 'Tamaño': 'Ej: 75 ml', 'Aroma': 'Ej: Menta', 'Color': 'Ej: Verde', 'Talla': 'Ej: XXL' }
 
 type PropsPasos = {
@@ -143,6 +144,7 @@ function Pasos({ storeId, categorias, items, buscar, alCerrar, alCreado, alCateg
     const [nuevoValor, setNuevoValor] = useState<string | null>(null)
     const [mismo, setMismo] = useState(false)
     const [precios, setPrecios] = useState<Record<string, number>>({})
+    const [unidadesDe, setUnidadesDe] = useState<Record<string, number>>({})
     const [partes, setPartes] = useState<ItemCombo[]>([])
     const [cq, setCq] = useState('')
     const [publico, setPublico] = useState(true)
@@ -151,6 +153,7 @@ function Pasos({ storeId, categorias, items, buscar, alCerrar, alCreado, alCateg
     const [referencia, setReferencia] = useState('')
     const [creando, setCreando] = useState(false)
     const archivo = useRef<HTMLInputElement>(null)
+    const pantalla = useRef<HTMLDivElement>(null)
 
     // Vista previa de la foto (se sube al crear: cerrar la hoja no deja fotos sueltas)
     const vistaFoto = useMemo(() => (foto ? URL.createObjectURL(foto) : null), [foto])
@@ -163,7 +166,9 @@ function Pasos({ storeId, categorias, items, buscar, alCerrar, alCreado, alCateg
 
     const elegirTipo = (i: number) => {
         setTipo(i); setPaso(1)
-        setPrecio(0); setCosto(0); setUnidades(0); setAtributo(null); setValores([]); setPrecios({}); setMismo(false); setPartes([]); setCq('')
+        // Otro tipo arranca arriba, no donde quedó el anterior
+        if (pantalla.current) pantalla.current.scrollTop = 0
+        setPrecio(0); setCosto(0); setUnidades(0); setAtributo(null); setValores([]); setPrecios({}); setUnidadesDe({}); setMismo(false); setPartes([]); setCq(''); setNuevoAtributo(null); setNuevoValor(null)
     }
     const atras = () => (paso === 0 ? alCerrar() : setPaso(p => p - 1))
 
@@ -175,16 +180,17 @@ function Pasos({ storeId, categorias, items, buscar, alCerrar, alCreado, alCateg
     const valoresDe = atributo ? [...(VALORES[atributo] ?? []), ...(valoresPropios[atributo] ?? [])] : []
     const nota = notaCombo(partes, precio, buscar)
 
-    const sinPrecio = tipo === 1
+    const incompleto = !nombre.trim() || (tipo === 1
         ? (!atributo || valores.length === 0 || (mismo ? !precio : valores.some(v => !precios[v])))
-        : tipo === 2 ? (partes.length < 2 || !precio) : !precio
+        : tipo === 2 ? (partes.length < 2 || !precio) : !precio)
+    const unidadesVar = valores.reduce((suma, v) => suma + (unidadesDe[v] || 0), 0)
 
     const precioVista = tipo === 1 && !mismo && valores.length
         ? `Desde ${plata(Math.min(...valores.map(v => precios[v] || 0)))}`
         : precio ? plata(precio) : '$0'
 
     const aparece = !publico ? 'Solo lo ves tú'
-        : (tipo === 0 && !unidades) || tipo === 1 || (tipo === 2 && puedesArmar(partes, buscar) === 0)
+        : (tipo === 0 && !unidades) || (tipo === 1 && !unidadesVar) || (tipo === 2 && puedesArmar(partes, buscar) === 0)
             ? 'Aparece cuando tengas unidades' : 'Aparece en tu tienda al crearlo'
 
     function agregarAtributo() {
@@ -226,7 +232,7 @@ function Pasos({ storeId, categorias, items, buscar, alCerrar, alCreado, alCateg
             let clave: string
             if (tipo === 0) clave = `p:${await crearSimple(storeId, base, precio, costo, unidades)}`
             else if (tipo === 1) clave = `p:${await crearConPresentaciones(base, atributo ?? 'Presentación',
-                valores.map(v => ({ nombre: v, precio: mismo ? precio : precios[v] || 0 })))}`
+                valores.map(v => ({ nombre: v, precio: mismo ? precio : precios[v] || 0, unidades: unidadesDe[v] || 0 })))}`
             else clave = `c:${await crearCombo(storeId, base, precio, partes)}`
             alCreado(clave)
         } catch (err) {
@@ -234,7 +240,8 @@ function Pasos({ storeId, categorias, items, buscar, alCerrar, alCreado, alCateg
         } finally { setCreando(false) }
     }
 
-    const elegirFoto = (e: ChangeEvent<HTMLInputElement>) => {
+    const elegirFoto = () => archivo.current?.click()
+    const alElegirFoto = (e: ChangeEvent<HTMLInputElement>) => {
         const f = e.target.files?.[0]
         e.target.value = ''
         if (f) setFoto(f)
@@ -245,275 +252,280 @@ function Pasos({ storeId, categorias, items, buscar, alCerrar, alCreado, alCateg
 
     return (
         <>
-                <div className={s.panCabeza}>
-                    <button className={cx(s.circ, s.pr)} onClick={atras} aria-label={paso === 0 ? 'Cerrar' : 'Atrás'} style={{ width: 38, height: 38 }}>
-                        {paso === 0 ? <IcoCerrar size={14} /> : <IcoIzquierda size={16} grosor={2.4} />}
-                    </button>
-                    <div className={s.prog}>{[0, 1, 2, 3].map(i => <span key={i} data-f={i <= paso}><i /></span>)}</div>
+            <div className={s.panCabeza}>
+                <button className={cx(s.circ, s.pr)} onClick={atras} aria-label={paso === 0 ? 'Cerrar' : 'Atrás'} style={{ width: 38, height: 38 }}>
+                    {paso === 0 ? <IcoCerrar size={14} /> : <IcoIzquierda size={16} grosor={2.4} />}
+                </button>
+                <div className={s.prog}>{[0, 1, 2].map(i => <span key={i} data-f={i <= paso}><i /></span>)}</div>
+            </div>
+
+            <div className={s.steps} style={{ transform: `translateX(${-33.3333 * paso}%)` }}>
+                {/* 0 · ¿Qué vas a crear? */}
+                <div inert={paso !== 0}>
+                    <div className={s.tituloPaso} style={{ marginTop: 10 }}>¿Qué vas a crear?</div>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginTop: 22 }}>
+                        {TIPOS.map((t, i) => (
+                            <button key={t.nombre} className={s.opt} onClick={() => elegirTipo(i)}>
+                                <span className={s.optIcono} style={{ background: fondoTono(t.tono) }}><Figura forma={t.forma} tono={t.tono} ancho={32} /></span>
+                                <span style={{ flex: 1 }}>
+                                    <span style={{ display: 'block', fontSize: 18, fontWeight: 600 }}>{t.nombre}</span>
+                                    <span style={{ display: 'block', fontSize: 14, color: 'var(--c-t50)', marginTop: 3 }}>{t.sub}</span>
+                                </span>
+                                <span style={{ color: 'var(--c-t35)', display: 'flex' }}><IcoDerecha size={18} /></span>
+                            </button>
+                        ))}
+                    </div>
                 </div>
 
-                <div className={s.steps} style={{ transform: `translateX(${-25 * paso}%)` }}>
-                    {/* 0 · ¿Qué vas a crear? */}
-                    <div inert={paso !== 0}>
-                        <div style={{ fontSize: 30, fontWeight: 700, letterSpacing: -.8, marginTop: 10 }}>¿Qué vas a crear?</div>
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginTop: 22 }}>
-                            {TIPOS.map((t, i) => (
-                                <button key={t.nombre} className={s.opt} onClick={() => elegirTipo(i)}>
-                                    <span className={s.optIcono} style={{ background: fondoTono(t.tono) }}><Figura forma={t.forma} tono={t.tono} ancho={32} /></span>
-                                    <span style={{ flex: 1 }}>
-                                        <span style={{ display: 'block', fontSize: 18, fontWeight: 600 }}>{t.nombre}</span>
-                                        <span style={{ display: 'block', fontSize: 14, color: 'var(--c-t50)', marginTop: 3 }}>{t.sub}</span>
-                                    </span>
-                                    <span style={{ color: 'var(--c-t35)', display: 'flex' }}><IcoDerecha size={18} /></span>
-                                </button>
-                            ))}
-                        </div>
-                    </div>
-
-                    {/* 1 · Foto y nombre */}
-                    <div inert={paso !== 1}>
-                        <div className={cx(s.sc, s.pasoScroll)}>
-                            <div style={{ fontSize: 14, color: 'var(--c-t50)', marginTop: 6 }}>{TIPOS[tipo].nombre}</div>
-                            <button className={cx(s.fotoNueva, s.pr)} onClick={() => archivo.current?.click()}>
+                {/* 1 · Todo en una pantalla */}
+                <div inert={paso !== 1}>
+                    <div ref={pantalla} className={cx(s.sc, s.pasoScroll)}>
+                        <div className={s.tituloPaso} style={{ marginTop: 4 }}>{TIPOS[tipo].nombre}</div>
+                        <div className={s.fotosGrid} style={{ marginTop: 16 }}>
+                            <button className={cx(s.fotoMain, s.pr)} onClick={elegirFoto} style={vistaFoto ? undefined : { background: 'var(--c-s5)' }}>
                                 {vistaFoto
                                     // eslint-disable-next-line @next/next/no-img-element
                                     ? <img className={cx(s.foto, s.pop)} src={vistaFoto} alt="" />
-                                    : <><IcoCamara />Toca para agregar fotos</>}
+                                    : <><IcoCamara size={26} />Agregar fotos</>}
                             </button>
-                            <input ref={archivo} className={s.oculto} type="file" accept="image/*" onChange={elegirFoto} />
-                            <input className={s.big} aria-label="Nombre" placeholder="¿Cómo se llama?" value={nombre} onChange={e => setNombre(e.target.value)}
-                                style={{ fontSize: 30, fontWeight: 700, letterSpacing: -.8, marginTop: 22 }} />
-                            <div style={{ fontSize: 14, color: 'var(--c-t50)', marginTop: 22 }}>Categoría</div>
-                            <div className={cx(s.sc, s.chips)} style={{ margin: '10px -20px 0', padding: '0 20px' }}>
-                                {todasCategorias.map(c => (
-                                    <button key={c.id} className={s.chip} data-on={categoriaId === c.id}
-                                        onClick={() => setCategoriaId(categoriaId === c.id ? null : c.id)}>{c.nombre}</button>
-                                ))}
-                                {nuevaCat === null ? (
-                                    <button className={cx(s.chip, s.chipVerde)} onClick={() => setNuevaCat('')}>+ Nueva</button>
-                                ) : (
-                                    <span className={s.chipin}>
-                                        <input autoFocus aria-label="Nueva categoría" placeholder="Ej: Perfumes" value={nuevaCat}
-                                            onChange={e => setNuevaCat(e.target.value)} onKeyDown={alEnter(agregarCategoria)} />
-                                        <button className={s.okRedondo} onClick={agregarCategoria} aria-label="Agregar"><IcoCheck size={14} grosor={3} /></button>
-                                    </span>
-                                )}
+                            {[0, 1].map(i => (
+                                <button key={i} className={cx(s.fotoSlot, s.pr)} onClick={elegirFoto} aria-label="Agregar otra foto"><IcoMas size={18} grosor={2.2} /></button>
+                            ))}
+                            <input ref={archivo} className={s.oculto} type="file" accept="image/*" onChange={alElegirFoto} />
+                        </div>
+                        <div className={s.grp} style={{ marginTop: 12 }}>
+                            <div className={s.gr}>
+                                <input className={s.gin} aria-label="Nombre" placeholder="Nombre" value={nombre} onChange={e => setNombre(e.target.value)} />
                             </div>
                         </div>
-                        <div className={s.pasoPie}><button className={s.go} disabled={!nombre.trim()} onClick={() => setPaso(2)}>Siguiente</button></div>
-                    </div>
 
-                    {/* 2 · Precio */}
-                    <div inert={paso !== 2}>
-                        <div className={cx(s.sc, s.pasoScroll)}>
-                            {tipo === 0 && (
-                                <>
-                                    <div className={s.pregunta} style={{ marginTop: 8 }}>¿A cuánto lo vendes?</div>
-                                    <div style={{ display: 'flex', alignItems: 'baseline', gap: 6, marginTop: 2 }}>
-                                        <span style={{ fontSize: 34, fontWeight: 700, color: 'var(--c-t35)' }}>$</span>
-                                        <input className={s.big} aria-label="Precio de venta" inputMode="numeric" placeholder="0" value={miles(precio)}
-                                            onChange={e => setPrecio(digitos(e.target.value))} style={{ fontSize: 52, fontWeight: 700, letterSpacing: -2 }} />
+                        <div className={s.sec} style={{ marginTop: 24 }}>Categoría</div>
+                        <div className={cx(s.sc, s.chips)} style={{ margin: '0 -20px', padding: '0 20px' }}>
+                            {todasCategorias.map(c => (
+                                <button key={c.id} className={s.chip} data-on={categoriaId === c.id}
+                                    onClick={() => setCategoriaId(categoriaId === c.id ? null : c.id)}>{c.nombre}</button>
+                            ))}
+                            {nuevaCat === null ? (
+                                <button className={cx(s.chip, s.chipVerde)} onClick={() => setNuevaCat('')}>+ Nueva</button>
+                            ) : (
+                                <span className={s.chipin}>
+                                    <input autoFocus aria-label="Nueva categoría" placeholder="Ej: Perfumes" value={nuevaCat}
+                                        onChange={e => setNuevaCat(e.target.value)} onKeyDown={alEnter(agregarCategoria)} />
+                                    <button className={s.okRedondo} onClick={agregarCategoria} aria-label="Agregar"><IcoCheck size={14} grosor={3} /></button>
+                                </span>
+                            )}
+                        </div>
+
+                        {tipo === 0 && (
+                            <>
+                                <div className={s.sec}>Precio</div>
+                                <div className={s.grp}>
+                                    <div className={s.gr}>
+                                        <span className={s.fl}>Lo vendes a</span>
+                                        <span className={s.fi}>
+                                            <input aria-label="Precio de venta" inputMode="numeric" placeholder="$0" value={campoPlata(precio)} onChange={e => setPrecio(digitos(e.target.value))} />
+                                        </span>
                                     </div>
-                                    <div className={s.pregunta} style={{ marginTop: 14 }}>¿Cuánto te costó cada uno?</div>
-                                    <div style={{ display: 'flex', alignItems: 'baseline', gap: 6, marginTop: 2 }}>
-                                        <span style={{ fontSize: 24, fontWeight: 700, color: 'var(--c-t35)' }}>$</span>
-                                        <input className={s.big} aria-label="Costo" inputMode="numeric" placeholder="Opcional" value={miles(costo)}
-                                            onChange={e => setCosto(digitos(e.target.value))} style={{ fontSize: 30, fontWeight: 700, letterSpacing: -1 }} />
+                                    <div className={s.gr}>
+                                        <span className={s.fl}>Te costó cada uno</span>
+                                        <span className={s.fi}>
+                                            <input aria-label="Costo" inputMode="numeric" placeholder="Opcional" value={campoPlata(costo)} onChange={e => setCosto(digitos(e.target.value))} />
+                                        </span>
                                     </div>
                                     {margen !== null && margen > -100 && (
-                                        <div className={s.pop} style={{ marginTop: 18 }}>
-                                            <div className={s.mbar}>
-                                                <i className={s.barCosto} style={{ width: `${Math.max(0, Math.min(100, 100 - margen))}%` }} />
-                                                <i className={s.barGana} data-tono={margenAmbar ? 'ambar' : undefined} style={{ width: `${Math.max(0, margen)}%` }} />
-                                            </div>
-                                            <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 10, fontSize: 15 }}>
-                                                <span style={{ color: 'var(--c-t55)' }}>Ganas por cada uno</span>
+                                        <div className={cx(s.margen, s.pop)}>
+                                            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 15, marginBottom: 10 }}>
+                                                <span style={{ color: 'var(--c-t60)' }}>Ganas por cada uno</span>
                                                 <span className={margenAmbar ? s.tonoAmbar : undefined} style={{ fontWeight: 700, color: margenAmbar ? undefined : 'var(--toul-accent)' }}>
                                                     {plata(precio - costo)} · {margen}%
                                                 </span>
                                             </div>
+                                            <div className={s.mbar}>
+                                                <i className={s.barCosto} style={{ width: `${Math.max(0, Math.min(100, 100 - margen))}%` }} />
+                                                <i className={s.barGana} data-tono={margenAmbar ? 'ambar' : undefined} style={{ width: `${Math.max(0, margen)}%` }} />
+                                            </div>
                                         </div>
                                     )}
-                                    {costo > 0 && (
-                                        <div style={{ display: 'flex', gap: 8, marginTop: 14 }}>
-                                            {[30, 40, 50].map(m => (
-                                                <button key={m} className={s.chip} onClick={() => setPrecio(Math.round(costo / (1 - m / 100) / 1000) * 1000)}>Ganar {m}%</button>
-                                            ))}
-                                        </div>
-                                    )}
-                                    <div className={s.unidadesCaja}>
-                                        <div style={{ flex: 1 }}>
-                                            <div style={{ fontSize: 16, fontWeight: 500 }}>¿Cuántas tienes hoy?</div>
-                                            <div style={{ fontSize: 13, color: 'var(--c-t50)', marginTop: 2 }}>Las sumamos a tu inventario</div>
-                                        </div>
-                                        <input aria-label="Unidades que tienes" inputMode="numeric" placeholder="0" value={unidades ? String(unidades) : ''}
-                                            onChange={e => setUnidades(Math.min(100000, digitos(e.target.value)))} />
-                                    </div>
-                                </>
-                            )}
-
-                            {tipo === 1 && (
-                                <>
-                                    <div style={{ fontSize: 26, fontWeight: 700, letterSpacing: -.6, marginTop: 4 }}>¿Qué cambia entre ellas?</div>
-                                    <div className={s.dosCol} style={{ marginTop: 18 }}>
-                                        {todosAtributos.map(a => (
-                                            <button key={a} className={s.acard} data-on={atributo === a} onClick={() => { setAtributo(a); setValores([]); setNuevoValor(null) }}>
-                                                <IcoTrazo d={ICONO_ATRIBUTO[a] ?? ICONO_PROPIO} />
-                                                <span style={{ minWidth: 0 }}>
-                                                    <span className={s.at}>{a}</span>
-                                                    <span className={s.ax}>{EJEMPLOS[a] ?? 'Creado por ti'}</span>
-                                                </span>
-                                            </button>
+                                </div>
+                                {costo > 0 && (
+                                    <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
+                                        {[30, 40, 50].map(m => (
+                                            <button key={m} className={s.chip} onClick={() => setPrecio(Math.round(costo / (1 - m / 100) / 1000) * 1000)}>Ganar {m}%</button>
                                         ))}
-                                        {nuevoAtributo === null ? (
-                                            <button className={cx(s.acard, s.acardOtro)} onClick={() => setNuevoAtributo('')}>
-                                                <IcoMas size={22} grosor={2} />
-                                                <span><span className={s.at}>Otro</span><span className={s.ax}>Escríbelo tú</span></span>
-                                            </button>
-                                        ) : (
-                                            <div className={cx(s.acard, s.acardEscribe, s.pop)}>
-                                                <span style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                                                    <span className={s.ax} style={{ opacity: .6 }}>¿Qué cambia?</span>
-                                                    <button className={s.okRedondo} onClick={agregarAtributo} aria-label="Agregar"><IcoCheck size={14} grosor={3} /></button>
-                                                </span>
-                                                <input autoFocus aria-label="Qué cambia" placeholder="Ej: Sabor" value={nuevoAtributo}
-                                                    onChange={e => setNuevoAtributo(e.target.value)} onKeyDown={alEnter(agregarAtributo)} />
-                                            </div>
-                                        )}
                                     </div>
-                                    {atributo && (
-                                        <div className={s.pop}>
-                                            <div className={s.pregunta} style={{ marginTop: 24 }}>Añade tus presentaciones</div>
-                                            <div style={{ display: 'flex', gap: 8, marginTop: 12, flexWrap: 'wrap' }}>
-                                                {valoresDe.map(v => (
-                                                    <button key={v} className={s.chip} data-on={valores.includes(v)}
-                                                        onClick={() => setValores(l => (l.includes(v) ? l.filter(x => x !== v) : [...l, v]))}>{v}</button>
-                                                ))}
-                                                {nuevoValor === null ? (
-                                                    <button className={cx(s.chip, s.chipVerde)} onClick={() => setNuevoValor('')}>+ Otra</button>
-                                                ) : (
-                                                    <span className={s.chipin}>
-                                                        <input autoFocus aria-label="Nueva presentación" placeholder={OTRA[atributo] ?? 'Escríbela'} value={nuevoValor}
-                                                            onChange={e => setNuevoValor(e.target.value)} onKeyDown={alEnter(agregarValor)} />
-                                                        <button className={s.okRedondo} onClick={agregarValor} aria-label="Agregar"><IcoCheck size={14} grosor={3} /></button>
-                                                    </span>
-                                                )}
-                                            </div>
-                                        </div>
+                                )}
+                                <div className={s.grp} style={{ marginTop: 14 }}>
+                                    <div className={s.gr}>
+                                        <span className={s.fl}>¿Cuántas tienes hoy?</span>
+                                        <span className={s.fi}>
+                                            <input aria-label="Unidades que tienes" inputMode="numeric" placeholder="0" value={unidades ? String(unidades) : ''} style={{ width: 64 }}
+                                                onChange={e => setUnidades(Math.min(100000, digitos(e.target.value)))} />
+                                            <span>und</span>
+                                        </span>
+                                    </div>
+                                </div>
+                            </>
+                        )}
+
+                        {tipo === 1 && (
+                            <>
+                                <div className={s.sec}>Presentaciones</div>
+                                <div className={s.secSub}>¿Qué cambia entre ellas?</div>
+                                <div className={cx(s.sc, s.chips)} style={{ margin: '0 -20px', padding: '0 20px' }}>
+                                    {todosAtributos.map(a => (
+                                        <button key={a} className={s.chip} data-on={atributo === a} onClick={() => { setAtributo(a); setValores([]); setNuevoValor(null) }}>{a}</button>
+                                    ))}
+                                    {nuevoAtributo === null ? (
+                                        <button className={cx(s.chip, s.chipVerde)} onClick={() => setNuevoAtributo('')}>+ Otro</button>
+                                    ) : (
+                                        <span className={s.chipin}>
+                                            <input autoFocus aria-label="Qué cambia" placeholder="Ej: Sabor" value={nuevoAtributo}
+                                                onChange={e => setNuevoAtributo(e.target.value)} onKeyDown={alEnter(agregarAtributo)} />
+                                            <button className={s.okRedondo} onClick={agregarAtributo} aria-label="Agregar"><IcoCheck size={14} grosor={3} /></button>
+                                        </span>
                                     )}
-                                    {valores.length > 0 && (
-                                        <div style={{ display: 'flex', alignItems: 'center', gap: 14, marginTop: 26 }}>
-                                            <div style={{ flex: 1, fontSize: 16, fontWeight: 500 }}>Mismo precio para todas</div>
+                                </div>
+                                {atributo && (
+                                    <div key={atributo} className={s.pop}>
+                                        <div className={s.sec} style={{ marginTop: 24 }}>Añade tus presentaciones</div>
+                                        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                                            {valoresDe.map(v => (
+                                                <button key={v} className={s.chip} data-on={valores.includes(v)}
+                                                    onClick={() => setValores(l => (l.includes(v) ? l.filter(x => x !== v) : [...l, v]))}>{v}</button>
+                                            ))}
+                                            {nuevoValor === null ? (
+                                                <button className={cx(s.chip, s.chipVerde)} onClick={() => setNuevoValor('')}>+ Otra</button>
+                                            ) : (
+                                                <span className={s.chipin}>
+                                                    <input autoFocus aria-label="Nueva presentación" placeholder={OTRA[atributo] ?? 'Escríbela'} value={nuevoValor}
+                                                        onChange={e => setNuevoValor(e.target.value)} onKeyDown={alEnter(agregarValor)} />
+                                                    <button className={s.okRedondo} onClick={agregarValor} aria-label="Agregar"><IcoCheck size={14} grosor={3} /></button>
+                                                </span>
+                                            )}
+                                        </div>
+                                    </div>
+                                )}
+                                {valores.length > 0 && (
+                                    <div className={cx(s.grp, s.pop)} style={{ marginTop: 18 }}>
+                                        <div className={s.gr}>
+                                            <span className={s.fl}>Mismo precio para todas</span>
                                             <button className={s.tog} role="switch" aria-checked={mismo} onClick={() => setMismo(m => !m)} aria-label="Mismo precio para todas"><i /></button>
                                         </div>
-                                    )}
-                                    {valores.length > 0 && mismo && (
-                                        <div className={s.pop} style={{ display: 'flex', alignItems: 'baseline', gap: 6, marginTop: 12 }}>
-                                            <span style={{ fontSize: 30, fontWeight: 700, color: 'var(--c-t35)' }}>$</span>
-                                            <input className={s.big} aria-label="Precio de todas" inputMode="numeric" placeholder="Precio" value={miles(precio)}
-                                                onChange={e => setPrecio(digitos(e.target.value))} style={{ fontSize: 44, fontWeight: 700, letterSpacing: -1.5 }} />
-                                        </div>
-                                    )}
-                                    {valores.length > 0 && !mismo && (
-                                        <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 14 }}>
-                                            {valores.map(v => (
-                                                <div key={v} className={cx(s.vrow, s.pop)}>
-                                                    <span className={s.vn}>{v}</span>
-                                                    <span className={s.vp}>$<input aria-label={`Precio de ${v}`} inputMode="numeric" placeholder="0" value={miles(precios[v] ?? 0)}
-                                                        onChange={e => setPrecios(p => ({ ...p, [v]: digitos(e.target.value) }))} /></span>
-                                                </div>
-                                            ))}
-                                        </div>
-                                    )}
-                                </>
-                            )}
-
-                            {tipo === 2 && (
-                                <>
-                                    <div style={{ fontSize: 26, fontWeight: 700, letterSpacing: -.6, marginTop: 4 }}>¿Qué trae?</div>
-                                    {partes.length > 0 && (
-                                        <div className={cx(s.sc, s.chips)} style={{ margin: '12px -20px 0', padding: '0 20px' }}>
-                                            {partes.map(p => {
-                                                const r = buscar(p.productoId, p.varianteId)
-                                                return (
-                                                    <span key={`${p.productoId}-${p.varianteId}`} className={cx(s.bandeja, s.pop)}>
-                                                        <span className={s.bandejaFoto} style={{ background: r ? fondoDe(r.item) : 'var(--c-s5)' }}>{r && <Arte item={r.item} ancho={20} tam="mini" />}</span>
-                                                        <span style={{ fontSize: 14, fontWeight: 600 }}>{r ? r.item.nombre + (r.variante ? ` ${r.variante.nombre}` : '') : ''}</span>
-                                                        <span key={p.cantidad} className={s.q} style={{ fontSize: 14, color: 'var(--toul-accent-claro)', minWidth: 0 }}>×{p.cantidad}</span>
+                                        {mismo && (
+                                            <div className={cx(s.gr, s.pop)}>
+                                                <span className={s.fl}>Precio</span>
+                                                <span className={s.fi}>
+                                                    <input aria-label="Precio de todas" inputMode="numeric" placeholder="$0" value={campoPlata(precio)} onChange={e => setPrecio(digitos(e.target.value))} />
+                                                </span>
+                                            </div>
+                                        )}
+                                        {valores.map(v => (
+                                            <div key={v} className={cx(s.gr, s.pop)}>
+                                                <span className={cx(s.fl, s.flFuerte)}>{v}</span>
+                                                {!mismo && (
+                                                    <span className={s.fi}>
+                                                        <input aria-label={`Precio de ${v}`} inputMode="numeric" placeholder="Precio" value={campoPlata(precios[v] ?? 0)} style={{ width: 100 }}
+                                                            onChange={e => setPrecios(p => ({ ...p, [v]: digitos(e.target.value) }))} />
                                                     </span>
-                                                )
-                                            })}
-                                        </div>
-                                    )}
-                                    <label className={s.field} style={{ minHeight: 48, borderRadius: 16, marginTop: 14 }}>
-                                        <span style={{ color: 'var(--c-t45)', display: 'flex' }}><IcoLupa size={17} /></span>
-                                        <input aria-label="Buscar producto" placeholder="Buscar producto" value={cq} onChange={e => setCq(e.target.value)} />
-                                    </label>
-                                    <div style={{ marginTop: 6 }}>
-                                        <FilasElegir items={items} partes={partes} busqueda={cq} alCambiar={setPartes} />
+                                                )}
+                                                <span className={s.fi} style={{ marginLeft: 6 }}>
+                                                    <input aria-label={`Unidades de ${v}`} inputMode="numeric" placeholder="0" value={unidadesDe[v] ? String(unidadesDe[v]) : ''} style={{ width: 34 }}
+                                                        onChange={e => setUnidadesDe(u => ({ ...u, [v]: Math.min(100000, digitos(e.target.value)) }))} />
+                                                    <span style={{ fontSize: 14 }}>und</span>
+                                                </span>
+                                            </div>
+                                        ))}
                                     </div>
-                                </>
-                            )}
-                        </div>
-                        <div className={s.pasoPie} style={{ paddingTop: 10 }}>
-                            {tipo === 2 && (
-                                <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '4px 0 12px' }}>
-                                    <span style={{ flex: 1 }}>
-                                        <span style={{ display: 'block', fontSize: 13, color: 'var(--c-t50)' }}>Precio del combo</span>
-                                        <span style={{ display: 'flex', alignItems: 'baseline', gap: 4 }}>
-                                            <span style={{ fontSize: 24, fontWeight: 700, color: 'var(--c-t35)' }}>$</span>
-                                            <input className={s.big} aria-label="Precio del combo" inputMode="numeric" placeholder="0" value={miles(precio)}
-                                                onChange={e => setPrecio(digitos(e.target.value))} style={{ fontSize: 34, fontWeight: 700, letterSpacing: -1.2 }} />
-                                        </span>
-                                    </span>
-                                    <span className={s.notaTexto} data-tono={nota.tono} style={{ maxWidth: 160, textAlign: 'right', fontSize: 13, fontWeight: 600 }}>{nota.texto}</span>
-                                </div>
-                            )}
-                            <button className={s.go} disabled={sinPrecio} onClick={() => setPaso(3)}>Siguiente</button>
-                        </div>
-                    </div>
+                                )}
+                            </>
+                        )}
 
-                    {/* 3 · Así lo verán */}
-                    <div inert={paso !== 3}>
-                        <div className={cx(s.sc, s.pasoScroll)}>
-                            <div style={{ fontSize: 30, fontWeight: 700, letterSpacing: -.8, marginTop: 6 }}>Así lo verán</div>
-                            <div style={{ display: 'flex', justifyContent: 'center', marginTop: 20 }}>
-                                <div key={paso === 3 ? 'ver' : 'no'} className={cx(s.vista, paso === 3 && s.pop)}>
-                                    <div className={s.vistaFoto}>
-                                        {vistaFoto
-                                            // eslint-disable-next-line @next/next/no-img-element
-                                            ? <img className={s.foto} src={vistaFoto} alt="" />
-                                            : <Figura forma={forma} tono={tonoNuevo} ancho={70} />}
+                        {tipo === 2 && (
+                            <>
+                                <div className={s.sec}>Qué trae</div>
+                                {partes.length > 0 && (
+                                    <div className={cx(s.sc, s.chips)} style={{ margin: '0 -20px 12px', padding: '0 20px' }}>
+                                        {partes.map(p => {
+                                            const r = buscar(p.productoId, p.varianteId)
+                                            return (
+                                                <span key={`${p.productoId}-${p.varianteId}`} className={cx(s.bandeja, s.pop)}>
+                                                    <span className={s.bandejaFoto} style={{ background: r ? fondoDe(r.item) : 'var(--c-s5)' }}>{r && <Arte item={r.item} ancho={20} tam="mini" />}</span>
+                                                    <span style={{ fontSize: 14, fontWeight: 600 }}>{r ? r.item.nombre + (r.variante ? ` ${r.variante.nombre}` : '') : ''}</span>
+                                                    <span key={p.cantidad} className={s.q} style={{ fontSize: 14, color: 'var(--toul-accent-claro)', minWidth: 0 }}>×{p.cantidad}</span>
+                                                </span>
+                                            )
+                                        })}
                                     </div>
-                                    <div className={s.vistaPrecio}>{precioVista}</div>
-                                    <div className={s.vistaNombre}>{nombre || 'Tu producto'}</div>
+                                )}
+                                <label className={s.field} style={{ minHeight: 48, borderRadius: 16 }}>
+                                    <span style={{ color: 'var(--c-t45)', display: 'flex' }}><IcoLupa size={17} /></span>
+                                    <input aria-label="Buscar producto" placeholder="Buscar producto" value={cq} onChange={e => setCq(e.target.value)} />
+                                </label>
+                                <div style={{ marginTop: 6 }}>
+                                    <FilasElegir items={items} partes={partes} busqueda={cq} alCambiar={setPartes} />
                                 </div>
+                            </>
+                        )}
+                    </div>
+                    <div className={s.pasoPie} style={{ paddingTop: 10 }}>
+                        {tipo === 2 && (
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '4px 0 12px' }}>
+                                <span style={{ flex: 1 }}>
+                                    <span style={{ display: 'block', fontSize: 13, color: 'var(--c-t50)' }}>Precio del combo</span>
+                                    <span style={{ display: 'flex', alignItems: 'baseline', gap: 4 }}>
+                                        <span style={{ fontSize: 18, fontWeight: 600, color: 'var(--c-t35)' }}>$</span>
+                                        <input className={s.big} aria-label="Precio del combo" inputMode="numeric" placeholder="0" value={miles(precio)}
+                                            onChange={e => setPrecio(digitos(e.target.value))} style={{ fontSize: 24, fontWeight: 700, letterSpacing: -.5, fontVariantNumeric: 'tabular-nums' }} />
+                                    </span>
+                                </span>
+                                <span className={s.notaTexto} data-tono={nota.tono} style={{ maxWidth: 160, textAlign: 'right', fontSize: 13, fontWeight: 600 }}>{nota.texto}</span>
                             </div>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 14, marginTop: 26 }}>
-                                <div style={{ flex: 1 }}>
-                                    <div style={{ fontSize: 16, fontWeight: 500 }}>Mostrar en mi tienda</div>
-                                    <div style={{ fontSize: 14, color: 'var(--c-t50)', marginTop: 2 }}>{aparece}</div>
-                                </div>
-                                <button className={s.tog} role="switch" aria-checked={publico} onClick={() => setPublico(v => !v)} aria-label="Mostrar en mi tienda"><i /></button>
-                            </div>
-                            {!conDescripcion ? (
-                                <button className={cx(s.addl, s.pr)} onClick={() => setConDescripcion(true)}>+ Descripción y referencia</button>
-                            ) : (
-                                <div className={s.pop}>
-                                    <div className={s.lbl}>Descripción</div>
-                                    <label className={s.field}>
-                                        <textarea aria-label="Descripción" placeholder="Cuéntale a tu cliente cómo es" rows={2} value={descripcion} onChange={e => setDescripcion(e.target.value)} />
-                                    </label>
-                                    <div className={s.lbl}>Referencia</div>
-                                    <label className={s.field}>
-                                        <input aria-label="Referencia" placeholder="Ej: CRN-100 (opcional)" value={referencia} onChange={e => setReferencia(e.target.value)} />
-                                    </label>
-                                </div>
-                            )}
-                        </div>
-                        <div className={s.pasoPie}><button className={s.go} disabled={creando} onClick={crear}>Crear producto</button></div>
+                        )}
+                        <button className={s.go} disabled={incompleto} onClick={() => setPaso(2)}>Siguiente</button>
                     </div>
                 </div>
+
+                {/* 2 · Así lo verán */}
+                <div inert={paso !== 2}>
+                    <div className={cx(s.sc, s.pasoScroll)}>
+                        <div className={s.tituloPaso} style={{ marginTop: 6 }}>Así lo verán</div>
+                        <div style={{ display: 'flex', justifyContent: 'center', marginTop: 20 }}>
+                            <div key={paso === 2 ? 'ver' : 'no'} className={cx(s.vista, paso === 2 && s.pop)}>
+                                <div className={s.vistaFoto}>
+                                    {vistaFoto
+                                        // eslint-disable-next-line @next/next/no-img-element
+                                        ? <img className={s.foto} src={vistaFoto} alt="" />
+                                        : <Figura forma={forma} tono={tonoNuevo} ancho={70} />}
+                                </div>
+                                <div className={s.vistaPrecio}>{precioVista}</div>
+                                <div className={s.vistaNombre}>{nombre || 'Tu producto'}</div>
+                            </div>
+                        </div>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 14, marginTop: 26 }}>
+                            <div style={{ flex: 1 }}>
+                                <div style={{ fontSize: 16, fontWeight: 500 }}>Mostrar en mi tienda</div>
+                                <div style={{ fontSize: 14, color: 'var(--c-t50)', marginTop: 2 }}>{aparece}</div>
+                            </div>
+                            <button className={s.tog} role="switch" aria-checked={publico} onClick={() => setPublico(v => !v)} aria-label="Mostrar en mi tienda"><i /></button>
+                        </div>
+                        {!conDescripcion ? (
+                            <button className={cx(s.addl, s.pr)} onClick={() => setConDescripcion(true)}>+ Descripción y referencia</button>
+                        ) : (
+                            <div className={s.pop}>
+                                <div className={s.lbl}>Descripción</div>
+                                <label className={s.field}>
+                                    <textarea aria-label="Descripción" placeholder="Cuéntale a tu cliente cómo es" rows={2} value={descripcion} onChange={e => setDescripcion(e.target.value)} />
+                                </label>
+                                <div className={s.lbl}>Referencia</div>
+                                <label className={s.field}>
+                                    <input aria-label="Referencia" placeholder="Ej: CRN-100 (opcional)" value={referencia} onChange={e => setReferencia(e.target.value)} />
+                                </label>
+                            </div>
+                        )}
+                    </div>
+                    <div className={s.pasoPie}><button className={s.go} disabled={creando} onClick={crear}>Crear producto</button></div>
+                </div>
+            </div>
         </>
     )
 }

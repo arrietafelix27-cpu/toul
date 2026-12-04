@@ -233,3 +233,25 @@ Also run `SELECT * FROM toul_auditoria_todas() WHERE NOT ok;`, which must return
    - In Mi tienda, "Qué ven tus clientes" is now a single **"Mostrar precios"** switch; the prototypes and the captures `*-mi-tienda-06-*` are updated. The tiles Nuevos and Agotados are removed.
    - `stores.tienda_nuevos_visibles` is no longer used: drop it in Phase 3 (show the SQL first). Treat `catalog_in_stock_only` as always true.
 6. **Phase 3 SQL** also sets the `tienda_color` default to `#111111` (the "Negro" swatch).
+
+## 11. Phone redesign v2 (approved by Félix, 3 Dec) — supersedes §4 detail/create/edit where they differ
+
+Source of truth: `prototipos/catalogo-celular.html` (updated) and `capturas/v2/celular-*.png`. Grid, header, chips, sort, Escondidos and morph behavior stay as built in Phase 1/1.5.
+
+**Typography rule (whole app from now on):** the giant figure (44–46px) lives ONLY on Inicio. Everywhere else max 28–30px for the key number, 22–24px for screen titles, 15–17px for values in forms and lists. Numbers use `font-variant-numeric: tabular-nums`.
+
+**Product detail (all 3 types, same skeleton, open layout — no boxed cards for sections):**
+1. Hero 300px, full-bleed product photo/tint fading to #0a0a0a at the bottom (130px gradient). Glass circular buttons 44px: back (top-left) and Edit pencil (top-right). No bottom action bar anymore.
+2. Centered title block overlapping the hero by 40px: category in a glass pill (12px/600), name 22px/600, price 30px/700 in TOUL green (range "$60.000 – $150.000" for presentations).
+3. Section header pattern: 28px rounded-square icon (9px radius, white 8% bg) + title 15px/600. Sections separated by 34–38px of space, no lines.
+4. "Ganas por cada uno" (right: "En 100 ml" when it is a price range): gain 28px/700 + green % pill; 12px two-part bar (cost white 16% | gain green gradient with soft glow), 4px gap; below: "Te cuesta $X" left, "Lo vendes $Y" right (14px, values white 600).
+5. "Últimos 7 días": "N vendidos" 28px/700 left, money 17px/600 white 70% right. 7 capsule bars (max 30px wide, fully rounded, max 76px tall), the unit count above each bar with sales, day letter below (L M M J V S D in America/Bogota), last one labeled "Hoy". Bars white 20%; Hoy green gradient with glow; days without sales = 6px dot. Same counting rule as the 14-day figure (combo units included, money only loose sales, voided excluded).
+6. "Inventario": two tiles (22px radius). Left "Te quedan" → "N unidades" (white / amber + amber-tinted tile at minimum / red + red tile when 0). Right "Tienes guardado" → stock × average cost, must equal Inventario's value for that product. Combos: "Puedes armar" → "N combos" and "Se acaba primero" → product name (17px).
+7. "Presentaciones" (variant products) or "Qué trae" (combos): each item is its own rounded capsule (18px radius, gap 8, NO divider lines). Variants: name 16/500, colored status dot + label, price 17/600 right. Combo: thumbnail 44px, name, sub, price; last capsule "Por separado $X" + "Tu cliente ahorra $Y" (green) or "No hay ahorro".
+8. "En tu tienda" header with the switch on the right. Below: a mini light store card (96px, #f5f4f0, product image, price, name) next to the description (15px, white 65%; placeholder "Agrega una descripción en Editar"). Switch off → preview row at 40% opacity.
+9. "Ver en inventario ›" as a centered quiet text link at the end.
+Motion: blocks stagger in (≈50ms steps), gain bar segments scale in, bars grow from the bottom one by one (40ms stagger), all settled < 800ms.
+
+**Nuevo producto (3 steps instead of 4):** 1) ¿Qué vas a crear? 2) one screen with everything: title = type name (24px), photo grid (main 2/3 + two small slots, 156px tall), "Nombre" field, "Categoría" chips, then the type block: *Producto* → "Precio" group (Lo vendes a / Te costó cada uno, iOS-style rows label-left value-right with "$" inside the value, margin bar + "Ganas por cada uno $X · Y%" when both are set, "Ganar 30/40/50%" chips) and "¿Cuántas tienes hoy? N und"; *Con presentaciones* → "¿Qué cambia entre ellas?" chips (+ Otro), "Añade tus presentaciones" value chips (+ Otra), then a group with "Mismo precio para todas" switch (off by default) and one row per presentation: name | price | units ("0 und") — units per presentation are the opening stock; *Combo* → "Qué trae" tray + search + POS-style rows, pinned "Precio del combo" (24px) with the live note. "Siguiente" enabled only when name + price(s) are valid. 3) Así lo verán (unchanged).
+
+**Editar (same content, new form style):** photo grid like Nuevo producto with "Principal" badge; one group with Nombre + Referencia (opcional); Categoría chips; *Producto* → group "Lo vendes a $X" + read-only "Costo promedio $Y" (gray); *Presentaciones* → capsule per presentation (name input, price input with $ inside, eye to hide from store) + "+ Agregar presentación" + read-only Costo promedio; *Combo* → capsules with steppers, "+ Agregar producto", group "Precio del combo" with the savings note inside; Descripción textarea in a group. "Guardar cambios" pinned at the bottom (disabled until something changes). Esconder pill stays top-right.

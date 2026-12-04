@@ -9,6 +9,8 @@
    5. lo vendido en los últimos 14 días (sale_items)
    El stock sale de las columnas que mantienen los triggers de
    inventario. Las ventas anuladas no están: anular borra la venta.
+   Los días se cuentan en hora de Colombia (America/Bogota), sin
+   importar la hora del equipo.
    ══════════════════════════════════════════════════════════════ */
 
 import useSWR from 'swr'
@@ -25,6 +27,8 @@ export interface Variante {
     precio: number
     costo: number
     stock: number
+    /** Costo promedio tal cual (sin respaldo): el mismo de Inventario */
+    cpp: number
     publica: boolean
     estado: EstadoStock | null
 }
@@ -54,6 +58,8 @@ export interface Item {
     costo: number
     /** Unidades (simple) */
     stock: number
+    /** Costo promedio tal cual (simple): el mismo de Inventario */
+    cpp: number
     estado: EstadoStock | null
     variantes?: Variante[]
     combo?: ItemCombo[]
@@ -62,8 +68,10 @@ export interface Item {
 export interface Categoria { id: string; nombre: string }
 
 export interface Ventas {
-    /** Unidades por día, de hace 13 días a hoy */
+    /** Unidades por día, de hace 13 días a hoy (días de Colombia) */
     dias: number[]
+    /** Plata por día (solo lo vendido suelto) */
+    plataDias: number[]
     unidades: number
     plata: number
 }
@@ -87,12 +95,28 @@ export interface DatosCatalogo {
 
 export const DIAS = 14
 
-/** Medianoche de hace 13 días (hora del equipo): los 14 días incluyen hoy */
+/* Colombia no cambia la hora en el año: siempre UTC−5 */
+const ZONA = 'America/Bogota'
+const DIA_MS = 86_400_000
+const fechaBogota = new Intl.DateTimeFormat('en-CA', { timeZone: ZONA, year: 'numeric', month: '2-digit', day: '2-digit' })
+/** Número del día en Colombia (días desde 1970) */
+export function diaBogota(fecha: Date | string | number): number {
+    const [y, m, d] = fechaBogota.format(new Date(fecha)).split('-').map(Number)
+    return Math.round(Date.UTC(y, m - 1, d) / DIA_MS)
+}
+/** Medianoche de Colombia de ese día, como instante */
+const medianocheBogota = (dia: number) => new Date(dia * DIA_MS + 5 * 3_600_000)
+
+/** Medianoche (Colombia) de hace 13 días: los 14 días incluyen hoy */
 export function inicioVentana(ahora = new Date()) {
-    const d = new Date(ahora)
-    d.setHours(0, 0, 0, 0)
-    d.setDate(d.getDate() - (DIAS - 1))
-    return d
+    return medianocheBogota(diaBogota(ahora) - (DIAS - 1))
+}
+
+/** Letras de los últimos 7 días (L M M J V S D); el último es hoy */
+export function letrasSemana(ahora = new Date()): string[] {
+    const L = ['J', 'V', 'S', 'D', 'L', 'M', 'M'] // 1 ene 1970 fue jueves
+    const hoy = diaBogota(ahora)
+    return Array.from({ length: 7 }, (_, i) => L[(((hoy - 6 + i) % 7) + 7) % 7])
 }
 
 type FilaVariante = { id: string; name: string; sale_price: number; cpp: number; cost_price: number; stock: number; is_active: boolean; is_public: boolean | null }
@@ -162,7 +186,7 @@ async function cargar(storeId: string): Promise<DatosCatalogo> {
             productoDeVariante.set(v.id, p.id)
             return {
                 id: v.id, productoId: p.id, nombre: v.name, precio: n(v.sale_price),
-                costo: n(v.cpp) || n(v.cost_price), stock: n(v.stock), publica: v.is_public !== false,
+                costo: n(v.cpp) || n(v.cost_price), stock: n(v.stock), cpp: n(v.cpp), publica: v.is_public !== false,
                 estado: estadoDe.get(v.id) ?? null,
             }
         }).sort((a, b) => a.precio - b.precio || a.nombre.localeCompare(b.nombre, 'es'))
@@ -172,7 +196,7 @@ async function cargar(storeId: string): Promise<DatosCatalogo> {
             nombre: p.name, imagen: p.image_url, categoriaId: p.category_id,
             activo: p.is_active, publico: p.is_public, descripcion: p.description ?? '', referencia: p.reference ?? '',
             creado: p.created_at, precio: n(p.sale_price), costo: n(p.cpp) || n(p.cost_price), stock: n(p.stock),
-            estado: estadoDe.get(p.id) ?? null,
+            cpp: n(p.cpp), estado: estadoDe.get(p.id) ?? null,
             variantes: variantes.length ? variantes : undefined,
         })
     }
@@ -181,7 +205,7 @@ async function cargar(storeId: string): Promise<DatosCatalogo> {
         items.push({
             clave: `c:${c.id}`, id: c.id, tipo: 'combo', nombre: c.name, imagen: c.image_url, categoriaId: c.category_id,
             activo: c.is_active, publico: c.is_public, descripcion: c.description ?? '', referencia: c.reference ?? '',
-            creado: c.created_at, precio: n(c.sale_price), costo: 0, stock: 0, estado: null,
+            creado: c.created_at, precio: n(c.sale_price), costo: 0, stock: 0, cpp: 0, estado: null,
             combo: (c.combo_items ?? []).map(ci => ({
                 productoId: ci.product_id ?? productoDeVariante.get(ci.variant_id ?? '') ?? '',
                 varianteId: ci.variant_id, cantidad: n(ci.quantity) || 1,
@@ -193,20 +217,21 @@ async function cargar(storeId: string): Promise<DatosCatalogo> {
     // (igual que toul_unidades_vendidas, la fuente de Inventario). Plata: solo
     // lo suelto; la plata del combo queda en el combo (SPEC §10.2)
     const partesDe = new Map(items.filter(i => i.tipo === 'combo').map(i => [i.id, i.combo ?? []]))
-    const hoy0 = new Date(); hoy0.setHours(0, 0, 0, 0)
+    const hoy = diaBogota(new Date())
     const ventas: Record<string, Ventas> = {}
     const sumar = (clave: string, dia: number, unidades: number, plata: number) => {
-        const v = (ventas[clave] ??= { dias: Array(DIAS).fill(0), unidades: 0, plata: 0 })
+        const v = (ventas[clave] ??= { dias: Array(DIAS).fill(0), plataDias: Array(DIAS).fill(0), unidades: 0, plata: 0 })
         v.dias[dia] += unidades
+        v.plataDias[dia] += plata
         v.unidades += unidades
         v.plata += plata
     }
     for (const f of ventasFilas) {
         const venta = Array.isArray(f.sales) ? f.sales[0] : f.sales
         if (!venta) continue
-        const d = new Date(venta.created_at); d.setHours(0, 0, 0, 0)
-        const atras = Math.round((hoy0.getTime() - d.getTime()) / 86400000)
-        const dia = Math.min(DIAS - 1, Math.max(0, DIAS - 1 - atras))
+        const atras = hoy - diaBogota(venta.created_at)
+        if (atras < 0 || atras > DIAS - 1) continue
+        const dia = DIAS - 1 - atras
         const cantidad = n(f.quantity)
         if (f.combo_id) {
             sumar(`c:${f.combo_id}`, dia, cantidad, cantidad * n(f.unit_price))
@@ -252,17 +277,27 @@ function guardarCopia(storeId: string, datos: DatosCatalogo) {
     try { localStorage.setItem(COPIA, JSON.stringify({ storeId, datos, t: Date.now() })) } catch { /* sin espacio o bloqueado */ }
 }
 
-/** Todo el catálogo. `activo` en falso no pide nada (la otra vista está en pantalla) */
+/** La llave del catálogo en SWR (la caja la refresca después de vender) */
+export const LLAVE = 'catalogo-nuevo'
+
+/**
+ * Todo el catálogo. `activo` en falso no pide nada (la otra vista está en pantalla).
+ * La copia del equipo se ve de una, pero siempre se vuelve a pedir: al abrir,
+ * al volver a la app y después de cada venta (la caja avisa con esta misma
+ * llave). La copia nunca se usa para vender.
+ */
 export function useCatalogo(storeId: string | null, activo: boolean, copia: DatosCatalogo | undefined) {
-    return useSWR(activo && storeId ? ['catalogo-nuevo', storeId] : null, ([, id]) => cargar(id as string), {
-        revalidateOnFocus: false,
-        dedupingInterval: 30_000,
+    return useSWR(activo && storeId ? [LLAVE, storeId] : null, ([, id]) => cargar(id as string), {
+        revalidateOnMount: true,
+        revalidateOnFocus: true,
+        focusThrottleInterval: 2000,
+        revalidateOnReconnect: true,
+        dedupingInterval: 1000,
         keepPreviousData: true,
         fallbackData: activo ? copia : undefined,
         onSuccess: datos => { if (storeId) guardarCopia(storeId, datos) },
     })
 }
-
 /** Lo que se ve apenas se toca Guardar (el servidor confirma detrás) */
 export function aplicarEdicion(d: DatosCatalogo, item: Item, e: Edicion): DatosCatalogo {
     const nuevo: Item = {
@@ -277,7 +312,7 @@ export function aplicarEdicion(d: DatosCatalogo, item: Item, e: Edicion): DatosC
             const previa = v.id ? antes.get(v.id) : undefined
             return previa
                 ? { ...previa, nombre: v.nombre.trim(), precio: Math.round(v.precio), publica: v.publica }
-                : { id: `nueva-${i}`, productoId: item.id, nombre: v.nombre.trim(), precio: Math.round(v.precio), costo: 0, stock: 0, publica: v.publica, estado: 'agotado' }
+                : { id: `nueva-${i}`, productoId: item.id, nombre: v.nombre.trim(), precio: Math.round(v.precio), costo: 0, stock: 0, cpp: 0, publica: v.publica, estado: 'agotado' }
         }).sort((a, b) => a.precio - b.precio || a.nombre.localeCompare(b.nombre, 'es'))
     }
     return { ...d, items: d.items.map(i => (i.clave === item.clave ? nuevo : i)) }
@@ -356,13 +391,14 @@ export async function crearSimple(storeId: string, base: NuevoBase, precio: numb
     return data.id
 }
 
-export async function crearConPresentaciones(base: NuevoBase, atributo: string, presentaciones: { nombre: string; precio: number }[]): Promise<string> {
+/** Las unidades de cada presentación entran como Inventario inicial (dentro de la misma función) */
+export async function crearConPresentaciones(base: NuevoBase, atributo: string, presentaciones: { nombre: string; precio: number; unidades: number }[]): Promise<string> {
     const { data, error } = await supabase.rpc('toul_create_variant_product', {
         payload: {
             name: base.nombre.trim(), categoryId: base.categoriaId, imageUrl: base.imagen,
             description: base.descripcion.trim(), reference: base.referencia.trim(), isPublic: base.publico,
             attributes: [atributo],
-            variants: presentaciones.map(p => ({ name: p.nombre, price: Math.round(p.precio), cost: 0 })),
+            variants: presentaciones.map(p => ({ name: p.nombre, price: Math.round(p.precio), cost: 0, stock: Math.max(0, Math.round(p.unidades)) })),
         },
     })
     if (error) throw error

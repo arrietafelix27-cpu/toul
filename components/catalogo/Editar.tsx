@@ -5,7 +5,8 @@ import s from './catalogo.module.css'
 import { IcoCheck, IcoIzquierda, IcoLupa, IcoMas, IcoMenos } from '@/components/pos/ui/Iconos'
 import { explainError } from '@/lib/errors'
 import { subirFoto, type Categoria, type Edicion, type Item, type ItemCombo } from '@/lib/catalogo/datos'
-import { digitos, miles, plata, porSeparado, type Busqueda } from '@/lib/catalogo/formato'
+import { campoPlata, digitos, plata, porSeparado, type Busqueda } from '@/lib/catalogo/formato'
+import { costoDeProducto } from '@/lib/inventory/calculos'
 import { Arte, IcoOjo, IcoOjoTachado, cx, fondoDe, fondoHero } from './Tarjeta'
 import { tonoDe } from '@/lib/catalogo/formato'
 
@@ -145,7 +146,9 @@ function Formulario({ item, categorias, items, buscar, storeId, alCerrar, alGuar
         cambiar({ variantes: (ed.variantes ?? []).map((v, j) => (j === i ? { ...v, ...o } : v)) })
 
     const nota = ed.partes ? notaCombo(ed.partes, ed.precio, buscar) : null
-    const ref = item.variantes?.length ? item.variantes.reduce((a, b) => (b.stock > a.stock ? b : a), item.variantes[0]) : null
+    // El mismo "Te cuesta" del detalle de Inventario (con presentaciones, el promedio de lo guardado)
+    const costoTexto = plata(costoDeProducto(item.variantes ?? [], item.cpp))
+    const elegirFoto = () => archivo.current?.click()
     // Mientras sube, se ve la foto elegida (no se espera al servidor)
     const vistaItem = useMemo(() => ({ ...item, imagen: vistaLocal ?? ed.imagen }), [item, ed.imagen, vistaLocal])
 
@@ -197,45 +200,70 @@ function Formulario({ item, categorias, items, buscar, storeId, alCerrar, alGuar
             </div>
 
             <div className={cx(s.sc, s.edScroll)}>
-                <div className={cx(s.sc, s.fotos)}>
-                    <span className={s.fotoPrincipal} style={{ background: ed.imagen ? 'var(--c-s5)' : fondoHero(tonoDe(item.id)) }}>
+                <div className={s.fotosGrid}>
+                    <button className={cx(s.fotoMain, s.pr)} onClick={elegirFoto} disabled={ocupado} aria-label="Cambiar foto principal"
+                        style={{ background: ed.imagen || vistaLocal ? 'var(--c-s5)' : fondoHero(tonoDe(item.id)) }}>
                         <span key={vistaItem.imagen ?? 'sin'} className={cx(s.foto, vistaLocal && s.pop)} style={{ display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                             <Arte item={vistaItem} ancho={64} tam="mini" />
                         </span>
-                        <span className={s.fotoEtiqueta}>Principal</span>
-                    </span>
-                    <button className={cx(s.fotoBoton, s.pr)} onClick={() => archivo.current?.click()} disabled={ocupado}>
-                        <IcoMas size={22} grosor={2.2} />Foto
+                        <span className={s.principal}>Principal</span>
                     </button>
+                    {[0, 1].map(i => (
+                        <button key={i} className={cx(s.fotoSlot, s.pr)} onClick={elegirFoto} disabled={ocupado} aria-label="Agregar foto">
+                            <IcoMas size={18} grosor={2.2} />
+                        </button>
+                    ))}
                     <input ref={archivo} className={s.oculto} type="file" accept="image/*" onChange={subir} />
                 </div>
 
-                <div className={s.lbl}>Nombre</div>
-                <label className={s.field}>
-                    <input aria-label="Nombre" value={ed.nombre} onChange={e => cambiar({ nombre: e.target.value })} style={{ fontSize: 18, fontWeight: 600 }} />
-                </label>
+                <div className={s.grp} style={{ marginTop: 12 }}>
+                    <div className={s.gr}>
+                        <input className={s.gin} aria-label="Nombre" placeholder="Nombre" value={ed.nombre} onChange={e => cambiar({ nombre: e.target.value })} />
+                    </div>
+                    <div className={s.gr}>
+                        <input className={cx(s.gin, s.ginSuave)} aria-label="Referencia" placeholder="Referencia (opcional)" value={ed.referencia}
+                            onChange={e => cambiar({ referencia: e.target.value })} />
+                    </div>
+                </div>
+
+                <div className={s.sec}>Categoría</div>
+                <div className={cx(s.sc, s.chips)} style={{ margin: '0 -20px', padding: '0 20px' }}>
+                    {categorias.map(c => (
+                        <button key={c.id} className={s.chip} data-on={ed.categoriaId === c.id}
+                            onClick={() => cambiar({ categoriaId: ed.categoriaId === c.id ? null : c.id })}>{c.nombre}</button>
+                    ))}
+                </div>
 
                 {item.tipo === 'simple' && (
                     <>
-                        <div className={s.lbl}>Precio</div>
-                        <label className={s.field} style={{ minHeight: 64 }}>
-                            <span className={s.signo}>$</span>
-                            <input aria-label="Precio" inputMode="numeric" value={miles(ed.precio)} onChange={e => cambiar({ precio: digitos(e.target.value) })}
-                                style={{ fontSize: 28, fontWeight: 700, letterSpacing: -.8 }} />
-                        </label>
+                        <div className={s.sec}>Precio</div>
+                        <div className={s.grp}>
+                            <div className={s.gr}>
+                                <span className={s.fl}>Lo vendes a</span>
+                                <span className={s.fi}>
+                                    <input aria-label="Precio" inputMode="numeric" placeholder="$0" value={campoPlata(ed.precio)} onChange={e => cambiar({ precio: digitos(e.target.value) })} />
+                                </span>
+                            </div>
+                            <div className={s.gr}>
+                                <span className={s.fl}>Costo promedio</span>
+                                <span className={cx(s.fi, s.fiTenue)}>{costoTexto}</span>
+                            </div>
+                        </div>
                     </>
                 )}
 
                 {item.tipo === 'variantes' && (
                     <>
-                        <div className={s.lbl}>Presentaciones</div>
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                        <div className={s.sec}>Presentaciones</div>
+                        <div className={s.caps} style={{ marginTop: 0 }}>
                             {(ed.variantes ?? []).map((v, i) => (
-                                <div key={v.id ?? `nueva-${i}`} className={s.vrow} style={{ opacity: v.publica ? 1 : .45 }}>
-                                    <input className={s.vn} aria-label="Nombre de la presentación" placeholder="Ej: 30 ml" value={v.nombre}
+                                <div key={v.id ?? `nueva-${i}`} className={s.cap} style={{ opacity: v.publica ? 1 : .45, padding: '8px 6px 8px 16px' }}>
+                                    <input className={s.gin} aria-label="Nombre de la presentación" placeholder="Ej: 30 ml" value={v.nombre} style={{ fontSize: 16 }}
                                         onChange={e => cambiarVariante(i, { nombre: e.target.value })} />
-                                    <span className={s.vp}>$<input aria-label={`Precio de ${v.nombre}`} inputMode="numeric" placeholder="0" value={miles(v.precio)}
-                                        onChange={e => cambiarVariante(i, { precio: digitos(e.target.value) })} /></span>
+                                    <span className={s.fi}>
+                                        <input aria-label={`Precio de ${v.nombre}`} inputMode="numeric" placeholder="$0" value={campoPlata(v.precio)} style={{ width: 104, fontSize: 17 }}
+                                            onChange={e => cambiarVariante(i, { precio: digitos(e.target.value) })} />
+                                    </span>
                                     <button className={s.eyeb} data-escondida={!v.publica} onClick={() => cambiarVariante(i, { publica: !v.publica })}
                                         aria-label={v.publica ? `Esconder ${v.nombre}` : `Mostrar ${v.nombre}`}>
                                         <span key={v.publica ? 'si' : 'no'} className={s.icoPop}>{v.publica ? <IcoOjo /> : <IcoOjoTachado size={20} />}</span>
@@ -243,16 +271,23 @@ function Formulario({ item, categorias, items, buscar, storeId, alCerrar, alGuar
                                 </div>
                             ))}
                         </div>
-                        <button className={cx(s.addl, s.pr)} onClick={() => cambiar({ variantes: [...(ed.variantes ?? []), { id: null, nombre: '', precio: 0, publica: true }] })}>
+                        <button className={cx(s.addl, s.pr)} style={{ marginLeft: 4 }}
+                            onClick={() => cambiar({ variantes: [...(ed.variantes ?? []), { id: null, nombre: '', precio: 0, publica: true }] })}>
                             + Agregar presentación
                         </button>
+                        <div className={s.grp} style={{ marginTop: 14 }}>
+                            <div className={s.gr}>
+                                <span className={s.fl}>Costo promedio</span>
+                                <span className={cx(s.fi, s.fiTenue)}>{costoTexto}</span>
+                            </div>
+                        </div>
                     </>
                 )}
 
                 {item.tipo === 'combo' && (
                     <>
-                        <div className={s.lbl}>Qué trae</div>
-                        <div className={s.crd} style={{ display: 'flex', flexDirection: 'column', gap: 4, padding: '10px 14px' }}>
+                        <div className={s.sec}>Qué trae</div>
+                        <div className={s.caps} style={{ marginTop: 0 }}>
                             {(ed.partes ?? []).map((p, i) => {
                                 const r = buscar(p.productoId, p.varianteId)
                                 const mover = (cantidad: number) => cambiar({
@@ -260,7 +295,7 @@ function Formulario({ item, categorias, items, buscar, storeId, alCerrar, alGuar
                                         : (ed.partes ?? []).map((x, j) => (j === i ? { ...x, cantidad } : x)),
                                 })
                                 return (
-                                    <div key={`${p.productoId}-${p.varianteId}`} className={s.prow2}>
+                                    <div key={`${p.productoId}-${p.varianteId}`} className={s.cap} style={{ padding: '10px 10px 10px 12px' }}>
                                         <span className={s.rt} style={{ background: r ? fondoDe(r.item) : 'var(--c-s5)' }}>{r && <Arte item={r.item} ancho={26} tam="mini" />}</span>
                                         <span style={{ flex: 1, minWidth: 0 }}>
                                             <span className={s.n1}>{r?.item.nombre ?? 'Producto borrado'}</span>
@@ -277,7 +312,7 @@ function Formulario({ item, categorias, items, buscar, storeId, alCerrar, alGuar
                                 )
                             })}
                         </div>
-                        <button className={cx(s.addl, s.pr)} onClick={() => { setElegir(v => !v); setPq('') }}>{elegir ? 'Listo' : '+ Agregar producto'}</button>
+                        <button className={cx(s.addl, s.pr)} style={{ marginLeft: 4 }} onClick={() => { setElegir(v => !v); setPq('') }}>{elegir ? 'Listo' : '+ Agregar producto'}</button>
                         {elegir && (
                             <div className={s.pop}>
                                 <label className={s.field} style={{ minHeight: 48, borderRadius: 16 }}>
@@ -289,42 +324,23 @@ function Formulario({ item, categorias, items, buscar, storeId, alCerrar, alGuar
                                 </div>
                             </div>
                         )}
-                        <div className={s.lbl}>Precio del combo</div>
-                        <label className={s.field} style={{ minHeight: 64 }}>
-                            <span className={s.signo}>$</span>
-                            <input aria-label="Precio del combo" inputMode="numeric" value={miles(ed.precio)} onChange={e => cambiar({ precio: digitos(e.target.value) })}
-                                style={{ fontSize: 28, fontWeight: 700, letterSpacing: -.8 }} />
-                        </label>
-                        {nota && <div className={s.nota} data-tono={nota.tono}>{nota.texto}</div>}
+                        <div className={s.grp} style={{ marginTop: 14 }}>
+                            <div className={s.gr}>
+                                <span className={s.fl}>Precio del combo</span>
+                                <span className={s.fi}>
+                                    <input aria-label="Precio del combo" inputMode="numeric" placeholder="$0" value={campoPlata(ed.precio)} onChange={e => cambiar({ precio: digitos(e.target.value) })} />
+                                </span>
+                            </div>
+                            {nota && <div className={cx(s.grNota, s.notaTexto)} data-tono={nota.tono}>{nota.texto}</div>}
+                        </div>
                     </>
                 )}
 
-                {item.tipo !== 'combo' && (
-                    <div className={s.crd} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 12 }}>
-                        <span>
-                            <span className={s.lb} style={{ display: 'block' }}>Costo promedio</span>
-                            <span style={{ fontSize: 18, fontWeight: 600 }}>{plata(ref ? ref.costo : item.costo)}</span>
-                        </span>
-                    </div>
-                )}
-
-                <div className={s.lbl}>Categoría</div>
-                <div className={cx(s.sc, s.chips)} style={{ margin: '0 -20px', padding: '0 20px' }}>
-                    {categorias.map(c => (
-                        <button key={c.id} className={s.chip} data-on={ed.categoriaId === c.id}
-                            onClick={() => cambiar({ categoriaId: ed.categoriaId === c.id ? null : c.id })}>{c.nombre}</button>
-                    ))}
-                </div>
-
-                <div className={s.lbl}>Descripción</div>
-                <label className={s.field}>
-                    <textarea aria-label="Descripción" rows={2} placeholder="Cuéntale a tu cliente cómo es" value={ed.descripcion}
+                <div className={s.sec}>Descripción</div>
+                <div className={s.grp}>
+                    <textarea className={s.grTexto} aria-label="Descripción" rows={3} placeholder="Cuéntale a tu cliente cómo es" value={ed.descripcion}
                         onChange={e => cambiar({ descripcion: e.target.value })} />
-                </label>
-                <div className={s.lbl}>Referencia</div>
-                <label className={s.field}>
-                    <input aria-label="Referencia" placeholder="Ej: CRN-100 (opcional)" value={ed.referencia} onChange={e => cambiar({ referencia: e.target.value })} />
-                </label>
+                </div>
             </div>
 
             <div className={s.savebar}>

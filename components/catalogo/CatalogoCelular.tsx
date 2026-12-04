@@ -15,7 +15,7 @@ import { ORDENES, infoTarjeta, tonoDe, formaDe, type Busqueda, type InfoTarjeta 
 import { CURVA, DURACION, RESORTES, curvaDe, proyectar, quieto, variablesMovimiento } from '@/lib/motion/resorte'
 import { mover } from '@/lib/motion/movil'
 import { estadoFlip, pintarFlip, useArrastre, useCapa, useMovil, usePresion, type Caja, type EstadoFlip } from '@/lib/motion/hooks'
-import { Figura, IcoWhatsapp, Tarjeta, cx, fondoHero, precargarHero } from './Tarjeta'
+import { FIGURA_HERO, Figura, IcoWhatsapp, Tarjeta, cx, fondoHero, precargarHero } from './Tarjeta'
 import { Detalle } from './Detalle'
 import { Editar } from './Editar'
 import { Crear } from './Crear'
@@ -23,18 +23,19 @@ import { Crear } from './Crear'
 /* ══════════════════════════════════════════════════════════════
    Catálogo · celular (prototipos/catalogo-celular.html)
    Base (cuadrícula) → detalle con morph de ida y vuelta → editar
-   por la derecha. Crear es una hoja de 4 pasos.
+   por la derecha. Crear es una hoja de 3 pasos.
 
    Todo se mueve con resortes (lib/motion): se puede interrumpir a
    mitad de camino y arranca desde donde va, con su velocidad.
    ══════════════════════════════════════════════════════════════ */
 
 type Aviso = { id: number; texto: string; tono: 'ok' | 'aviso'; sale: boolean } | null
-type EstadoMorph = EstadoFlip & { f: number }
+/** f: escala de la figura (sin foto) · g: la sombra de abajo del hero */
+type EstadoMorph = EstadoFlip & { f: number; g: number }
 
 const TODOS = 'todos', COMBOS = 'combos', ESCONDIDOS = 'escondidos'
-const ALTO_HERO = 380
-const FIGURA_TARJETA = 64, FIGURA_HERO = 180
+const ALTO_HERO = 300
+const FIGURA_TARJETA = 64
 const entre01 = (n: number) => Math.max(0, Math.min(1, n))
 
 /** La cascada de entrada de la cuadrícula pasa una sola vez por sesión */
@@ -58,7 +59,8 @@ export function CatalogoCelular({ storeId, activo }: { storeId: string | null; a
     // La copia guardada deja pedir el catálogo sin esperar a saber la tienda
     const [copia] = useState(() => (typeof window === 'undefined' ? null : leerCopia()))
     const id = storeId ?? copia?.storeId ?? null
-    const { data, error, mutate } = useCatalogo(id, activo, copia && copia.storeId === id ? copia.datos : undefined)
+    const copiaDatos = copia && copia.storeId === id ? copia.datos : undefined
+    const { data, error, mutate } = useCatalogo(id, activo, copiaDatos)
 
     useLayoutEffect(() => {
         if (document.getElementById('toul-movimiento')) return
@@ -68,7 +70,8 @@ export function CatalogoCelular({ storeId, activo }: { storeId: string | null; a
         document.head.appendChild(st)
     }, [])
 
-    if (error && !data) return <div className={cx(s.cat, s.base)}><div style={{ paddingTop: 80 }}><SinInternet onRetry={() => mutate()} que="tu catálogo" /></div></div>
+    // Sin internet y solo con la copia del equipo: nada de stock viejo en pantalla
+    if (error && (!data || data === copiaDatos)) return <div className={cx(s.cat, s.base)}><div style={{ paddingTop: 80 }}><SinInternet onRetry={() => mutate()} que="tu catálogo" /></div></div>
     if (!data || !id) return <Esqueleto />
     return <Pantalla datos={data} storeId={id} mutar={mutate} />
 }
@@ -138,6 +141,7 @@ function Pantalla({ datos, storeId, mutar }: {
     const morphRef = useRef<HTMLDivElement>(null)
     const morphFigRef = useRef<HTMLSpanElement>(null)
     const morphImgRef = useRef<HTMLImageElement>(null)
+    const morphSombraRef = useRef<HTMLSpanElement>(null)
     const edlRef = useRef<HTMLElement>(null)
     const bordeRef = useRef<HTMLElement | null>(null)
     const veloRef = useRef<HTMLDivElement>(null)
@@ -273,17 +277,18 @@ function Pantalla({ datos, storeId, mutar }: {
         ]
     })
     // La copia que vuela entre la tarjeta y el hero
-    const movMorph = useMovil<EstadoMorph>({ x: 0, y: 0, s: 1, cx: 0, cy: 0, r: 0, f: 1 }, () => [
+    const movMorph = useMovil<EstadoMorph>({ x: 0, y: 0, s: 1, cx: 0, cy: 0, r: 0, f: 1, g: 0 }, () => [
         [morphRef.current, v => pintarFlip(v)],
         [morphFigRef.current, v => ({ transform: `scale(${v.f})` })],
+        [morphSombraRef.current, v => ({ opacity: String(entre01(v.g)) })],
     ])
 
     const base = () => ({ w: window.innerWidth, h: ALTO_HERO })
     const estadoTarjeta = (c: Caja): EstadoMorph => {
         const e = estadoFlip(c, base(), 24)
-        return { ...e, f: FIGURA_TARJETA / (FIGURA_HERO * e.s) }
+        return { ...e, f: FIGURA_TARJETA / (FIGURA_HERO * e.s), g: 0 }
     }
-    const estadoHero = (c: Caja): EstadoMorph => ({ ...estadoFlip(c, base(), 0), f: 1 })
+    const estadoHero = (c: Caja): EstadoMorph => ({ ...estadoFlip(c, base(), 0), f: 1, g: 1 })
     /** Dónde queda la tarjeta cuando la cuadrícula vuelve a tamaño normal */
     const cajaFinal = (th: HTMLElement): Caja => {
         const c = th.getBoundingClientRect()
@@ -293,6 +298,8 @@ function Pantalla({ datos, storeId, mutar }: {
     }
     const mostrarCopia = (si: boolean) => { if (morphRef.current) morphRef.current.dataset.vivo = String(si) }
     const mostrarHero = (si: boolean) => { if (heroRef.current) heroRef.current.style.opacity = si ? '1' : '0' }
+    /** Botones de vidrio y la categoría: aparecen cuando la foto ya llegó al hero */
+    const llego = (si: boolean) => { if (detRef.current) detRef.current.dataset.llego = String(si) }
     const fantasma = (clave: string | null, si: boolean) => {
         const th = clave ? tarjetaDe(clave) : null
         if (!th) return
@@ -305,7 +312,8 @@ function Pantalla({ datos, storeId, mutar }: {
         if (entrar) {
             const clave = origen.current?.clave ?? null
             const th = clave ? tarjetaDe(clave) : null
-            if (!clave || !th || quieto()) return movDetalle.ir({ d: 1 }, r)
+            if (!clave || !th || quieto()) { llego(true); return movDetalle.ir({ d: 1 }, r) }
+            llego(false)
             mostrarHero(false)
             if (enVuelo.current !== clave || !movMorph.moviendose) {
                 // Otra tarjeta venía volviendo: se termina de una
@@ -318,8 +326,8 @@ function Pantalla({ datos, storeId, mutar }: {
             mostrarCopia(true)
             fantasma(clave, true)
             const hero: Caja = { left: 0, top: 0, width: window.innerWidth, height: ALTO_HERO }
-            const [llego, abierto] = await Promise.all([movMorph.ir(estadoHero(hero), r), movDetalle.ir({ d: 1 }, r)])
-            if (llego) { mostrarHero(true); mostrarCopia(false) }
+            const [aterrizo, abierto] = await Promise.all([movMorph.ir(estadoHero(hero), r), movDetalle.ir({ d: 1 }, r)])
+            if (aterrizo) { mostrarHero(true); mostrarCopia(false); llego(true) }
             return abierto
         }
         const clave = enVuelo.current ?? origen.current?.clave ?? null
@@ -337,10 +345,11 @@ function Pantalla({ datos, storeId, mutar }: {
             enVuelo.current = clave
             mostrarCopia(true)
             mostrarHero(false)
+            llego(false)
         }
         fantasma(clave, true)
-        const [llego, cerrado] = await Promise.all([movMorph.ir(estadoTarjeta(cajaFinal(th)), r), movDetalle.ir({ d: 0 }, r)])
-        if (llego) { fantasma(clave, false); mostrarCopia(false); enVuelo.current = null }
+        const [volvio, cerrado] = await Promise.all([movMorph.ir(estadoTarjeta(cajaFinal(th)), r), movDetalle.ir({ d: 0 }, r)])
+        if (volvio) { fantasma(clave, false); mostrarCopia(false); enVuelo.current = null }
         return cerrado
     }
     const detVivo = useCapa(sel !== null, animarDetalle)
@@ -496,7 +505,7 @@ function Pantalla({ datos, storeId, mutar }: {
                 </div>
             </div>
 
-            <Detalle item={detalle} abierto={!!sel} vivo={detVivo} capaRef={detRef} ventas={detalle ? ventas[detalle.clave] : undefined} buscar={buscar}
+            <Detalle item={detalle} abierto={!!sel} vivo={detVivo} capaRef={detRef} ventas={detalle ? ventas[detalle.clave] : undefined} buscar={buscar} categorias={tienda.categorias}
                 heroRef={heroRef} scrollRef={detScrollRef} alVolver={cerrar} alEditar={abrirEditar}
                 alCambiarTienda={cambiarTienda} alMostrar={mostrar} />
 
@@ -506,6 +515,7 @@ function Pantalla({ datos, storeId, mutar }: {
                     // eslint-disable-next-line @next/next/no-img-element
                     ? <img ref={morphImgRef} className={s.foto} src={morph.src} alt="" decoding="sync" draggable={false} />
                     : <span ref={morphFigRef}><Figura forma={formaDe(morph.item)} tono={tonoDe(morph.item.id)} ancho={FIGURA_HERO} /></span>)}
+                <span ref={morphSombraRef} className={s.heroSombra} />
             </div>
 
             <div ref={veloRef} className={s.edVelo} data-vivo={edVivo} aria-hidden="true" />

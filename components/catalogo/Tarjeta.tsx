@@ -18,6 +18,9 @@ export const fondoTono = (tono: string) =>
     `radial-gradient(120% 100% at 50% 30%, color-mix(in srgb, ${tono} 40%, transparent), color-mix(in srgb, ${tono} 12%, transparent) 75%)`
 export const fondoHero = (tono: string) =>
     `radial-gradient(120% 90% at 50% 35%, color-mix(in srgb, ${tono} 44%, transparent), color-mix(in srgb, ${tono} 8%, transparent) 72%), var(--toul-bg)`
+/** La foto de la tarjetica clara de "En tu tienda" */
+export const fondoMini = (tono: string) =>
+    `radial-gradient(120% 90% at 50% 35%, color-mix(in srgb, ${tono} 33%, transparent), color-mix(in srgb, ${tono} 9%, transparent) 72%), var(--c-crema-2)`
 
 export function Figura({ forma, tono, ancho }: { forma: Forma; tono: string; ancho: number }) {
     const alto = Math.round(ancho * 1.39)
@@ -89,6 +92,9 @@ export function Arte({ item, ancho, tam = 'tarjeta', prioridad = false }: { item
     return <Figura forma={formaDe(item)} tono={tonoDe(item.id)} ancho={ancho} />
 }
 
+/** Ancho de la figura (producto sin foto) en el hero del detalle */
+export const FIGURA_HERO = 150
+
 /**
  * Foto del detalle: debajo la de la tarjeta (ya está cargada, así no hay
  * hueco), encima la grande, que aparece cuando ya está decodificada.
@@ -105,10 +111,10 @@ export function ArteHero({ item }: { item: Pick<Item, 'id' | 'tipo' | 'imagen' |
         else img.addEventListener('load', () => img.decode().then(listo, listo), { once: true })
         return () => { vivo = false }
     }, [])
-    if (!item.imagen || rotas.has(item.imagen)) return <Figura forma={formaDe(item)} tono={tonoDe(item.id)} ancho={180} />
+    if (!item.imagen || rotas.has(item.imagen)) return <Figura forma={formaDe(item)} tono={tonoDe(item.id)} ancho={FIGURA_HERO} />
     return (
         <>
-            <Arte item={item} ancho={180} />
+            <Arte item={item} ancho={FIGURA_HERO} />
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img ref={ref} className={cx(s.foto, s.fotoHD)} data-lista={lista} {...fotoProps(item.imagen, 'hero')} alt="" decoding="async" draggable={false} />
         </>
@@ -141,15 +147,6 @@ export const IcoWhatsapp = ({ size = 24 }: { size?: number }) => (
         <path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2zm5.3 14.1c-.2.6-1.3 1.2-1.8 1.2-.5.1-1 .2-3.3-.7-2.8-1.1-4.5-4-4.7-4.2-.1-.2-1.1-1.5-1.1-2.9s.7-2 1-2.3c.3-.3.6-.3.8-.3h.6c.2 0 .4 0 .6.5l.8 2c.1.2.1.4 0 .5l-.3.5-.4.5c-.1.1-.3.3-.1.6.2.3.8 1.3 1.7 2.1 1.2 1 2.1 1.3 2.4 1.5.3.1.5.1.6-.1l.9-1c.2-.3.4-.2.6-.1l1.9.9c.3.1.5.2.5.3.1.2.1.7-.1 1.3z" />
     </svg>
 )
-/** Íconos de "¿Qué cambia entre ellas?" */
-export const ICONO_ATRIBUTO: Record<string, string> = {
-    'Tamaño': 'M3 17 17 3l4 4L7 21zM7 13l2 2M10 10l2 2M13 7l2 2',
-    'Aroma': 'M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11z',
-    'Color': 'M12 3a9 9 0 1 0 0 18c1 0 1.5-.7 1.5-1.5 0-.9-1.1-1.6-1.1-2.7 0-.9.7-1.6 1.6-1.6H16a5 5 0 0 0 5-5c0-4-4-7.2-9-7.2zM7.5 12h.01M9.5 8h.01M14.5 8h.01',
-    'Talla': 'M8 3 3 6l2 4 2-1v12h10V9l2 1 2-4-5-3a4 4 0 0 1-8 0z',
-}
-export const ICONO_PROPIO = 'M20.6 13.4l-7.2 7.2a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8zM7.5 7.5h.01'
-export const IcoTrazo = ({ d, size = 22 }: { d: string; size?: number }) => <Linea size={size}><path d={d} /></Linea>
 
 export const Tarjeta = memo(function Tarjeta({ item, info, entrada, nuevo, prioridad, alAbrir }: {
     item: Item

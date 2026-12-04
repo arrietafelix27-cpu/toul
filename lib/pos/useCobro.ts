@@ -119,6 +119,7 @@ const CAMBIAN_CON_VENTA = new Set([
     'movimientos',
     'cartera', 'clientes', 'cliente',
     'sales', 'sales-totals',
+    'catalogo-nuevo',
 ])
 const cambiaConVenta = (key: unknown) => {
     const nombre = Array.isArray(key) ? key[0] : key

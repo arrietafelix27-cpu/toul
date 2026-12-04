@@ -9,8 +9,10 @@ import type { Item, ItemCombo, Variante } from './datos'
 
 export const plata = (n: number) => formatCOP(Math.round(n || 0))
 
-/** "120.000" para los campos de precio (vacío si es 0) */
+/** "120.000" para los campos de precio con el $ aparte (vacío si es 0) */
 export const miles = (n: number) => (n ? Math.round(n).toLocaleString('es-CO') : '')
+/** "$120.000" para los campos de plata (vacío si es 0, así se ve el "$0" de ejemplo) */
+export const campoPlata = (n: number) => (n ? plata(n) : '')
 
 /** Solo los dígitos de lo que escribió */
 export const digitos = (texto: string) => parseInt(String(texto).replace(/\D/g, ''), 10) || 0
@@ -118,19 +120,3 @@ export function infoTarjeta(item: Item, buscar: Busqueda): InfoTarjeta {
 /* ── Orden ─────────────────────────────────────────────────── */
 
 export const ORDENES = ['Más vendidos', 'Más recientes', 'Nombre (A–Z)', 'Menor precio', 'Mayor precio'] as const
-
-/* ── La curva de "Últimos 14 días" (igual al prototipo) ────── */
-
-export function curva(valores: number[], W = 350, H = 84) {
-    const v = valores.map((x, i, a) => ((a[i - 1] || 0) + x * 2 + (a[i + 1] || 0)) / 4)
-    const n = v.length
-    const max = Math.max(...v) || 1
-    const pts = v.map((x, i) => [i * W / (n - 1), H - 8 - x / max * (H - 22)])
-    const r = (x: number) => Math.round(x * 10) / 10
-    let d = `M0,${r(pts[0][1])}`
-    for (let i = 0; i < n - 1; i++) {
-        const p0 = pts[i - 1] || pts[i], p1 = pts[i], p2 = pts[i + 1], p3 = pts[i + 2] || p2
-        d += ` C${r(p1[0] + (p2[0] - p0[0]) / 6)},${r(p1[1] + (p2[1] - p0[1]) / 6)} ${r(p2[0] - (p3[0] - p1[0]) / 6)},${r(p2[1] - (p3[1] - p1[1]) / 6)} ${r(p2[0])},${r(p2[1])}`
-    }
-    return { linea: d, area: `${d} L${W},${H} L0,${H} Z` }
-}
