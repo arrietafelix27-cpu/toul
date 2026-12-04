@@ -607,7 +607,7 @@ function Pantalla({ datos, storeId, mutar, pc, activo }: {
             <div ref={baseRef} className={cx(s.cat, s.basePC)} aria-hidden={!!sel} inert={!!sel}>
                 <div className={s.cabezaPC}>
                     <h1 className={s.tituloPC}>Catálogo</h1>
-                    <Link href="/settings/catalogo" className={cx(s.hb, s.pr)}>{avatarTienda}Mi tienda</Link>
+                    <Link href="/products/tienda" className={cx(s.hb, s.pr)}>{avatarTienda}Mi tienda</Link>
                     <button className={cx(s.hb, s.hbVerde, s.pr)} onClick={abrirCrear}>
                         <span className={s.hbMas}><IcoMas size={18} grosor={2.6} /></span>Nuevo producto<span className={cx(s.kbd, s.kbdOscuro)}>N</span>
                     </button>
@@ -661,7 +661,7 @@ function Pantalla({ datos, storeId, mutar, pc, activo }: {
                 <div className={s.cabeza}>
                     <h1 className={s.titulo}>Catálogo</h1>
                     <div className={s.dosBotones}>
-                        <Link href="/settings/catalogo" className={cx(s.hb, s.pr)}>{avatarTienda}Mi tienda</Link>
+                        <Link href="/products/tienda" className={cx(s.hb, s.pr)}>{avatarTienda}Mi tienda</Link>
                         <button className={cx(s.hb, s.hbVerde, s.pr)} onClick={abrirCrear}>
                             <span className={s.hbMas}><IcoMas size={18} grosor={2.6} /></span>Nuevo producto
                         </button>
