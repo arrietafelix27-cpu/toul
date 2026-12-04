@@ -179,7 +179,7 @@ export const Tarjeta = memo(function Tarjeta({ item, info, entrada, nuevo, prior
                         )}
                     </span>
                     <span className={s.nm}>{item.nombre}</span>
-                    <span className={s.pl}><b>{info.precioTexto}</b><span>{Math.round(info.stock)} und</span></span>
+                    <span className={s.pl}><b>{info.precioTexto.startsWith('Desde ') ? <><small>Desde</small>{info.precioTexto.slice(6)}</> : info.precioTexto}</b><span>{Math.round(info.stock)} und</span></span>
                 </button>
             </div>
         </div>

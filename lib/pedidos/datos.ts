@@ -142,7 +142,13 @@ const LLAVE_CAJA = 'toul-pedido-en-caja'
 const CARRITO_CAJA = 'toul_pos_cart'
 const VIDA_MS = 12 * 60 * 60 * 1000
 
-export interface PedidoEnCaja { pedidoId: string; codigo: string; carrito: Record<string, number>; clienteId: string | null; guardado: number }
+/** Lo que el pedido le prometió al cliente por cada línea de la caja */
+export interface PrecioPedido { nombre: string; precio: number; cantidad: number }
+
+export interface PedidoEnCaja {
+    pedidoId: string; codigo: string; carrito: Record<string, number>; clienteId: string | null; guardado: number
+    precios?: Record<string, PrecioPedido>
+}
 
 /** ¿La caja tiene una venta empezada? */
 export function cajaOcupada(): boolean {
@@ -158,7 +164,14 @@ export function cajaOcupada(): boolean {
 export function llevarACaja(p: PedidoDB, carrito: Record<string, number>, clienteId: string | null) {
     const ahora = Date.now()
     localStorage.setItem(CARRITO_CAJA, JSON.stringify({ cart: carrito, savedAt: ahora }))
-    const enCaja: PedidoEnCaja = { pedidoId: p.id, codigo: p.codigo, carrito, clienteId, guardado: ahora }
+    const precios: Record<string, PrecioPedido> = {}
+    for (const l of p.lineas) {
+        const k = llaveCaja(l)
+        if (!k) continue
+        const nombre = l.presentacion ? `${l.nombre} · ${l.presentacion}` : l.nombre
+        precios[k] = { nombre, precio: Math.round(l.precio), cantidad: (precios[k]?.cantidad ?? 0) + l.cantidad }
+    }
+    const enCaja: PedidoEnCaja = { pedidoId: p.id, codigo: p.codigo, carrito, clienteId, guardado: ahora, precios }
     localStorage.setItem(LLAVE_CAJA, JSON.stringify(enCaja))
 }
 
@@ -170,6 +183,26 @@ export function pedidoEnCaja(): PedidoEnCaja | null {
         if (!v.pedidoId || Date.now() - v.guardado > VIDA_MS) { localStorage.removeItem(LLAVE_CAJA); return null }
         return v
     } catch { return null }
+}
+
+export interface CambioDePrecio { nombre: string; pedido: number; hoy: number }
+
+/**
+ * ¿La caja cobra distinto de lo que el pedido le prometió al cliente?
+ * La caja solo cobra el precio de hoy (process_sale rechaza otro), así
+ * que lo que el pedido salió más barato se cobra como descuento.
+ * diferencia > 0: hoy cuesta más que en el pedido (ese es el descuento).
+ */
+export function diferenciaPedido(p: PedidoEnCaja, hoy: Record<string, { precio: number; cantidad: number }>) {
+    const cambios: CambioDePrecio[] = []
+    let diferencia = 0
+    for (const [k, prom] of Object.entries(p.precios ?? {})) {
+        const h = hoy[k]
+        if (!h || h.precio === prom.precio) continue
+        cambios.push({ nombre: prom.nombre, pedido: prom.precio, hoy: h.precio })
+        diferencia += (h.precio - prom.precio) * Math.min(h.cantidad, prom.cantidad)
+    }
+    return { cambios, diferencia: Math.round(diferencia) }
 }
 
 const soltar = () => { try { localStorage.removeItem(LLAVE_CAJA) } catch { /* nada */ } }

@@ -130,6 +130,7 @@
 .pl { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; column-gap: 8px; margin-top: 2px; }
 .pl b { font-size: 16px; font-weight: 700; white-space: nowrap; }
 .pl span { font-size: 13px; color: var(--c-t45); white-space: nowrap; }
+.pl small { font-size: 12px; font-weight: 500; color: var(--c-t55); margin-right: 4px; }
 
 .chip { height: 38px; padding: 0 15px; border-radius: 99px; border: none; background: var(--c-s7); color: var(--c-t80); font-size: 14px; white-space: nowrap; flex-shrink: 0; transition: background-color 200ms, color 200ms, transform var(--c-toque-ms) var(--c-toque); }
 .chip[data-pres] { transform: scale(.94); transition-duration: 90ms; }
@@ -435,7 +436,11 @@ input[type="file"].oculto { display: none; }
 @media (min-width: 1720px) { .gridPC { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
 .gridPC .th { border-radius: 26px; }
 .gridPC .nm { font-size: 16px; }
-.gridPC .pl b { font-size: 17px; }
+/* PC: precio y unidades siempre en una línea; la letra se ajusta al ancho de la tarjeta */
+.gridPC .pl { flex-wrap: nowrap; column-gap: 6px; container-type: inline-size; }
+.gridPC .pl b { font-size: clamp(13px, calc(17px - (172px - 100cqi) * .17), 17px); min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.gridPC .pl small { font-size: .72em; }
+.gridPC .pl > span { flex-shrink: 0; font-size: clamp(11px, calc(13px - (172px - 100cqi) * .1), 13px); }
 .gridPC .card:focus-visible { outline: none; }
 .gridPC .card:focus-visible .th { box-shadow: 0 0 0 2.5px var(--c-g60); }
 .gridPC .th > svg { transition: transform 500ms var(--c-salta); }
