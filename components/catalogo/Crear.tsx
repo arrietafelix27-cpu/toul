@@ -117,7 +117,37 @@ export function Crear({ abierto, veces, fondoRef, alCerrar, ...resto }: PropsPas
     )
 }
 
-function Pasos({ storeId, categorias, items, buscar, alCerrar, alCreado, alCategoria, avisar }: {
+/** PC: ventana centrada de 1080 × 760 (izquierda la vista en vivo, derecha los pasos).
+    Entra subiendo 30 px desde .96 y el fondo se desenfoca */
+export function CrearPC({ abierto, veces, alCerrar, ...resto }: PropsPasos & { abierto: boolean; veces: number }) {
+    const mod = useRef<HTMLDivElement>(null)
+    const scr = useRef<HTMLDivElement>(null)
+    const entre = (n: number) => String(Math.max(0, Math.min(1, n)))
+    const movil = useMovil({ p: 0 }, () => {
+        const q0 = quieto()
+        return [
+            [mod.current, v => ({ transform: q0 ? 'none' : mover(0, 30 * (1 - v.p), 0.96 + 0.04 * v.p), opacity: entre(v.p * 1.6) })],
+            [scr.current, v => ({ opacity: entre(v.p) })],
+        ]
+    })
+    const montada = useCapa(abierto, entrar => movil.ir({ p: entrar ? 1 : 0 }, RESORTES.hoja))
+    useLayoutEffect(() => {
+        if (montada && !movil.moviendose && movil.destino.p === 0) movil.saltar({ p: 0 })
+    }, [montada, movil])
+
+    return (
+        <section className={cx(s.cat, s.sheet)} data-on={abierto} data-vivo={montada} aria-hidden={!abierto} inert={!abierto} aria-label="Nuevo producto">
+            <div ref={scr} className={cx(s.scr, s.scrPC)} onClick={alCerrar} />
+            <div ref={mod} className={s.mod} role="dialog" aria-modal="true">
+                {montada && <Pasos key={veces} pc alCerrar={alCerrar} {...resto} />}
+            </div>
+        </section>
+    )
+}
+
+export function Pasos({ storeId, categorias, items, buscar, alCerrar, alCreado, alCategoria, avisar, pc = false }: {
+    /** En PC: a la izquierda la tarjeta de la tienda en vivo; aquí solo los pasos */
+    pc?: boolean
     storeId: string
     categorias: Categoria[]
     items: Item[]
@@ -266,7 +296,7 @@ function Pasos({ storeId, categorias, items, buscar, alCerrar, alCreado, alCateg
     const forma = TIPOS[tipo].forma
     const tonoNuevo = TIPOS[tipo].tono
 
-    return (
+    const pasos = (
         <>
             <div className={s.panCabeza}>
                 <button className={cx(s.circ, s.pr)} onClick={atras} aria-label={paso === 0 ? 'Cerrar' : 'Atrás'} style={{ width: 38, height: 38 }}>
@@ -511,7 +541,7 @@ function Pasos({ storeId, categorias, items, buscar, alCerrar, alCreado, alCateg
                 <div inert={paso !== 2}>
                     <div className={cx(s.sc, s.pasoScroll)}>
                         <div className={s.tituloPaso} style={{ marginTop: 6 }}>Así lo verán</div>
-                        <div style={{ display: 'flex', justifyContent: 'center', marginTop: 20 }}>
+                        {!pc && <div style={{ display: 'flex', justifyContent: 'center', marginTop: 20 }}>
                             <div key={paso === 2 ? 'ver' : 'no'} className={cx(s.vista, paso === 2 && s.pop)}>
                                 <div className={s.vistaFoto}>
                                     {vistaFoto
@@ -522,7 +552,7 @@ function Pasos({ storeId, categorias, items, buscar, alCerrar, alCreado, alCateg
                                 <div className={s.vistaPrecio}>{precioVista}</div>
                                 <div className={s.vistaNombre}>{nombre || 'Tu producto'}</div>
                             </div>
-                        </div>
+                        </div>}
                         <div style={{ display: 'flex', alignItems: 'center', gap: 14, marginTop: 26 }}>
                             <div style={{ flex: 1 }}>
                                 <div style={{ fontSize: 16, fontWeight: 500 }}>Mostrar en mi tienda</div>
@@ -550,4 +580,41 @@ function Pasos({ storeId, categorias, items, buscar, alCerrar, alCreado, alCateg
             </div>
         </>
     )
+    if (!pc) return pasos
+    return (
+        <>
+            <VistaEnVivo nombre={nombre} precio={precioVista} foto={vistaFoto} forma={forma} tono={tonoNuevo}
+                chips={tipo === 1 ? valores : tipo === 2 ? partes.map(p => {
+                    const r = buscar(p.productoId, p.varianteId)
+                    return r ? `${p.cantidad > 1 ? `${p.cantidad} × ` : ''}${r.item.nombre}${r.variante ? ` ${r.variante.nombre}` : ''}` : ''
+                }).filter(Boolean) : []} />
+            <div className={s.modDer}>{pasos}</div>
+        </>
+    )
 }
+
+/** PC: la tarjeta como la verá el cliente, mientras se llena el formulario */
+function VistaEnVivo({ nombre, precio, foto, forma, tono, chips }: {
+    nombre: string; precio: string; foto: string | null; forma: 'tubo' | 'frasco' | 'caja'; tono: string; chips: string[]
+}) {
+    return (
+        <aside className={s.lp} aria-label="Así la verá tu cliente">
+            <div className={s.lpc}>
+                <div className={s.lpFoto} style={{ background: foto ? undefined : fondoClaro(tono) }}>
+                    {foto
+                        // eslint-disable-next-line @next/next/no-img-element
+                        ? <img key={foto} className={cx(s.foto, s.pop)} src={foto} alt="" />
+                        : <Figura forma={forma} tono={tono} ancho={84} />}
+                </div>
+                <div key={precio} className={cx(s.lpPrecio, s.cambia)}>{precio}</div>
+                <div className={s.lpNombre}>{nombre || 'Tu producto'}</div>
+                {chips.length > 0 && (
+                    <div className={s.lpv}>{chips.map(c => <span key={c}>{c}</span>)}</div>
+                )}
+            </div>
+        </aside>
+    )
+}
+
+const fondoClaro = (tono: string) =>
+    `radial-gradient(120% 100% at 50% 30%, color-mix(in srgb, ${tono} 26%, var(--toul-text)), color-mix(in srgb, ${tono} 12%, var(--toul-text)) 75%)`

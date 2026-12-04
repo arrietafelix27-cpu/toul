@@ -108,7 +108,7 @@ export function Editar({ item, abierto, vivo, veces, capaRef, categorias, items,
     )
 }
 
-function Formulario({ item, categorias, items, buscar, storeId, alCerrar, alGuardar, alEsconder, avisar }: {
+export function Formulario({ item, categorias, items, buscar, storeId, alCerrar, alGuardar, alEsconder, avisar }: {
     item: Item
     categorias: Categoria[]
     items: Item[]

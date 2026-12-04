@@ -91,7 +91,7 @@
 .cat button { font-family: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent; touch-action: manipulation; user-select: none; -webkit-user-select: none; }
 .cat input, .cat textarea { font-family: inherit; }
 
-/* Solo en celular. En PC sigue el Catálogo de hoy hasta la Fase 2 */
+/* Celular y PC montan cada uno su versión */
 .soloCelular { display: contents; }
 @media (min-width: 768px) { .soloCelular { display: none; } }
 .soloPC { display: none; }
@@ -407,11 +407,98 @@
 
 input[type="file"].oculto { display: none; }
 
+/* ══════════════════════════════════════════════════════════════
+   Catálogo · PC (prototipos/catalogo-pc.html)
+   La página va al lado de la barra de 240 px y usa el scroll del
+   documento. Detalle y Nuevo producto son tarjetas centradas sobre
+   la galería desenfocada; los resortes los pinta CatalogoCelular.
+   ══════════════════════════════════════════════════════════════ */
+.basePC { padding: 36px 48px 64px; min-height: 100dvh; background: var(--toul-bg); }
+.basePC button:focus { outline: none; }
+.basePC button:focus-visible, .basePC a:focus-visible { outline: 2px solid var(--c-g60); outline-offset: 3px; }
+.cabezaPC { display: flex; align-items: center; gap: 10px; }
+.tituloPC { flex: 1; min-width: 0; margin: 0; font-size: 34px; font-weight: 700; letter-spacing: -1.2px; line-height: 1.1; }
+.cabezaPC .hbVerde { padding-right: 12px; }
+.kbd { display: inline-flex; align-items: center; justify-content: center; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 7px; background: color-mix(in srgb, var(--toul-text) 10%, transparent); color: var(--c-t60); font-size: 12px; font-weight: 600; font-family: ui-monospace, 'SF Mono', monospace; flex-shrink: 0; }
+.kbdOscuro { background: color-mix(in srgb, var(--toul-on-accent) 16%, transparent); color: var(--toul-on-accent); }
+.go .kbd { margin-left: 10px; }
+.barraHerramientas { display: flex; align-items: center; gap: 10px; margin-top: 24px; }
+.buscarPC { width: 320px; flex-shrink: 0; min-height: 48px; border-radius: 16px; }
+.chipsPC { display: flex; gap: 8px; flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.chipsPC::-webkit-scrollbar { display: none; }
+.ordenPC { height: 48px; padding: 0 14px; border-radius: 16px; background: var(--c-s6); font-size: 14px; font-weight: 500; gap: 8px; flex-shrink: 0; }
+.ordbPC { margin: 24px 0 0; cursor: pointer; }
+.verPedidos { display: flex; align-items: center; gap: 2px; font-size: 14px; font-weight: 600; color: var(--toul-accent-claro); white-space: nowrap; }
+.gridPC { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 30px 20px; margin-top: 24px; }
+@media (max-width: 1180px) { .gridPC { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+@media (max-width: 960px) { .gridPC { grid-template-columns: repeat(3, minmax(0, 1fr)); } .buscarPC { width: 240px; } }
+@media (min-width: 1720px) { .gridPC { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
+.gridPC .th { border-radius: 26px; }
+.gridPC .nm { font-size: 16px; }
+.gridPC .pl b { font-size: 17px; }
+.gridPC .card:focus-visible { outline: none; }
+.gridPC .card:focus-visible .th { box-shadow: 0 0 0 2.5px var(--c-g60); }
+.gridPC .th > svg { transition: transform 500ms var(--c-salta); }
+@media (hover: hover) and (pointer: fine) {
+    .gridPC .card:hover .th > svg { transform: scale(1.06) rotate(-2deg); }
+    .chip:not([data-on="true"]):hover { background: var(--c-s12); color: var(--toul-text); }
+    .hb:hover { background: var(--c-s12); }
+    .hbVerde:hover { background: var(--toul-accent-hover); }
+}
+
+/* Detalle: tarjeta de 1040 × 760 (se encoge con la ventana) */
+.dov { position: fixed; inset: 0; z-index: 50; visibility: hidden; pointer-events: none; }
+.dov[data-vivo="true"] { visibility: visible; }
+.dov[data-on="true"] { pointer-events: auto; }
+.scrPC { position: absolute; inset: 0; background: color-mix(in srgb, var(--toul-bg) 62%, transparent); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); opacity: 0; }
+.dcard { --c-tarjeta: color-mix(in srgb, var(--toul-text) 2.5%, var(--toul-bg)); position: absolute; inset: 0; margin: auto; width: min(1040px, calc(100vw - 48px)); height: min(760px, calc(100dvh - 48px)); border-radius: 36px; background: var(--c-tarjeta); overflow: hidden; overflow: clip; display: grid; grid-template-columns: min(440px, 42%) minmax(0, 1fr); box-shadow: 0 40px 100px color-mix(in srgb, var(--toul-bg) 70%, transparent), inset 0 0 0 1px var(--c-s5); opacity: 0; transform-origin: 50% 50%; }
+.dleft { position: relative; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+.dleft .puntos { bottom: 22px; }
+.cerrarPC { position: absolute; top: 22px; left: 22px; z-index: 3; background: var(--c-vidrio-2); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); }
+.dp { position: relative; min-width: 0; overflow: hidden; overflow: clip; line-height: normal; }
+.dv, .ev { position: absolute; inset: 0; }
+.ev { display: flex; flex-direction: column; transform: translate3d(100%, 0, 0); }
+.dvScroll { position: absolute; inset: 0; padding: 30px 40px 130px; }
+.barraPC { position: absolute; left: 0; right: 0; bottom: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 10px; padding: 16px 32px 28px; background: linear-gradient(color-mix(in srgb, var(--c-tarjeta) 0%, transparent), var(--c-tarjeta) 32%); }
+.dov .cabDet { margin-top: 18px; text-align: left; }
+.ev .edCabeza { padding: 22px 28px 14px; }
+.ev .edScroll { padding: 4px 28px 130px; }
+.ev .savebar, .modDer .savebar { padding: 16px 28px 26px; background: linear-gradient(color-mix(in srgb, var(--c-tarjeta) 0%, transparent), var(--c-tarjeta) 32%); }
+.ev .chips, .modDer .chips { flex-wrap: wrap; margin: 14px 0 0; padding: 0; overflow: visible; }
+.ev .ask, .modDer .ask { align-items: center; justify-content: center; }
+.ev .ask > div, .modDer .ask > div { width: min(420px, calc(100% - 48px)); margin: 0; }
+.dov[data-on="true"] .up { animation: up 350ms var(--c-ease) backwards; animation-delay: var(--d); }
+.dov[data-on="true"] .sbar i { animation: sx 440ms var(--c-ease) backwards; animation-delay: 230ms; }
+.dov[data-on="true"] .sbar b { animation: sx 440ms var(--c-ease) backwards; animation-delay: 290ms; }
+.dov[data-on="true"] .bc i { animation: sy 320ms var(--c-ease) backwards; animation-delay: calc(220ms + var(--k) * 40ms); }
+
+/* Nuevo producto: ventana de 1080 × 760; a la izquierda la tarjeta en vivo */
+.mod { --c-tarjeta: color-mix(in srgb, var(--toul-text) 4%, var(--toul-bg)); position: absolute; inset: 0; margin: auto; width: min(1080px, calc(100vw - 48px)); height: min(760px, calc(100dvh - 48px)); border-radius: 32px; background: var(--c-tarjeta); overflow: hidden; overflow: clip; display: grid; grid-template-columns: min(440px, 40%) minmax(0, 1fr); box-shadow: 0 40px 100px color-mix(in srgb, var(--toul-bg) 70%, transparent), inset 0 0 0 1px var(--c-s5); opacity: 0; line-height: normal; }
+.modDer { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; overflow: clip; }
+.modDer .panCabeza { padding: 26px 36px 14px; }
+.modDer .steps > div { padding: 8px 36px 0; }
+.modDer .pasoScroll { margin: 0 -36px; padding: 0 36px; }
+.modDer .pasoPie { padding-bottom: 28px; }
+.lp { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 40px; background: var(--c-crema); color: var(--c-tinta); }
+.lpc { width: min(280px, 100%); padding: 14px; border-radius: 32px; background: var(--toul-text); box-shadow: 0 30px 60px color-mix(in srgb, var(--c-tinta) 12%, transparent); }
+.lpFoto { position: relative; height: 260px; border-radius: 24px; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+.lpPrecio { font-size: 20px; font-weight: 800; letter-spacing: -.3px; margin-top: 14px; white-space: nowrap; }
+.lpNombre { font-size: 15px; color: var(--c-tinta-60); margin-top: 2px; overflow-wrap: anywhere; }
+.lpv { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.lpv span { height: 28px; padding: 0 10px; border-radius: 99px; background: color-mix(in srgb, var(--c-tinta) 6%, var(--toul-text)); font-size: 12px; font-weight: 700; display: inline-flex; align-items: center; animation: pop var(--c-salta-ms) var(--c-salta) backwards; }
+.cambia { animation: cambia 240ms var(--c-ease) backwards; }
+@keyframes cambia { from { opacity: .35; filter: blur(2px); } }
+
+@media (min-width: 768px) {
+    .toast { bottom: 32px; }
+}
+
 @media (prefers-reduced-motion: reduce) {
-    .cat .entra, .cat .pop, .cat .up, .det[data-on="true"] .up, .cat .chip[data-on="true"], .cat .q, .cat .icoPop, .cat .go > span, .cat .step, .cat .chipin, .cat .bajaLinea, .cat .bajaLinea > div > .gr, .ask > div {
+    .cat .entra, .cat .pop, .cat .up, .det[data-on="true"] .up, .dov[data-on="true"] .up, .cat .cambia, .lpv span, .cat .chip[data-on="true"], .cat .q, .cat .icoPop, .cat .go > span, .cat .step, .cat .chipin, .cat .bajaLinea, .cat .bajaLinea > div > .gr, .ask > div {
         animation-name: fade !important; animation-duration: 200ms !important; animation-timing-function: ease !important; animation-delay: 0ms !important;
     }
-    .det[data-on="true"] .sbar i, .det[data-on="true"] .sbar b, .det[data-on="true"] .bc i { animation: none !important; }
+    .det[data-on="true"] .sbar i, .det[data-on="true"] .sbar b, .det[data-on="true"] .bc i, .dov[data-on="true"] .sbar i, .dov[data-on="true"] .sbar b, .dov[data-on="true"] .bc i { animation: none !important; }
+    .gridPC .th > svg { transition: none; }
     .det[data-llego="true"] .tapa { animation: fade 200ms ease backwards !important; }
     .toast { animation: fade 200ms ease backwards; }
     .puntos i, .steps, .prog span i, .tog i, .pr, .card, .chip, .opt, .go, .btn2, .addb, .sb, .eyeb { transition-duration: 1ms !important; }

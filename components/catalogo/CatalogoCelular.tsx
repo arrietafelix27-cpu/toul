@@ -14,11 +14,13 @@ import {
 import { ORDENES, infoTarjeta, tonoDe, formaDe, type Busqueda, type InfoTarjeta } from '@/lib/catalogo/formato'
 import { CURVA, DURACION, RESORTES, curvaDe, proyectar, quieto, variablesMovimiento } from '@/lib/motion/resorte'
 import { mover } from '@/lib/motion/movil'
-import { estadoFlip, pintarFlip, useArrastre, useCapa, useMovil, usePresion, type Caja, type EstadoFlip } from '@/lib/motion/hooks'
+import { estadoFlip, useArrastre, useCapa, useMovil, usePresion, type Caja, type EstadoFlip } from '@/lib/motion/hooks'
 import { FIGURA_HERO, Figura, IcoWhatsapp, Tarjeta, cx, fondoHero, miniDe, precargarHero } from './Tarjeta'
 import { Detalle } from './Detalle'
 import { Editar } from './Editar'
-import { Crear } from './Crear'
+import { Crear, CrearPC } from './Crear'
+import { DetallePC } from './DetallePC'
+import { Formulario } from './Editar'
 
 /* ══════════════════════════════════════════════════════════════
    Catálogo · celular (prototipos/catalogo-celular.html)
@@ -30,8 +32,18 @@ import { Crear } from './Crear'
    ══════════════════════════════════════════════════════════════ */
 
 type Aviso = { id: number; texto: string; tono: 'ok' | 'aviso'; sale: boolean } | null
-/** f: escala de la figura (sin foto) · g: la sombra de abajo del hero */
-type EstadoMorph = EstadoFlip & { f: number; g: number }
+/** f: escala de la figura (sin foto) · g: la sombra de abajo del hero ·
+    r2: radio de las esquinas de la derecha (en PC la foto llega a una
+    tarjeta redondeada solo a la izquierda) */
+type EstadoMorph = EstadoFlip & { f: number; g: number; r2: number }
+
+function pintarMorph(v: EstadoMorph): Keyframe {
+    const a = Math.max(0, v.r), b = Math.max(0, v.r2)
+    return {
+        transform: `translate3d(${v.x}px, ${v.y}px, 0) scale(${v.s})`,
+        clipPath: `inset(${v.cy}px ${v.cx}px ${v.cy}px ${v.cx}px round ${a}px ${b}px ${b}px ${a}px)`,
+    }
+}
 
 const TODOS = 'todos', COMBOS = 'combos', ESCONDIDOS = 'escondidos'
 const ALTO_HERO = 300
@@ -52,10 +64,21 @@ function haceCuanto(iso: string) {
 
 const iniciales = (nombre: string) => nombre.split(/\s+/).filter(Boolean).map(w => w[0]).join('').slice(0, 2).toUpperCase()
 
-const tarjetaDe = (clave: string) =>
-    document.querySelector<HTMLElement>(`[data-clave="${CSS.escape(clave)}"] [data-th]`)
+const tarjetaDe = (raiz: HTMLElement | null, clave: string) =>
+    raiz?.querySelector<HTMLElement>(`[data-clave="${CSS.escape(clave)}"] [data-th]`) ?? null
 
-export function CatalogoCelular({ storeId, activo }: { storeId: string | null; activo: boolean }) {
+/** Escribiendo en un campo: las teclas son del campo, no atajos */
+const escribiendo = (t: EventTarget | null) => {
+    const el = t as HTMLElement | null
+    return !!el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))
+}
+
+export function CatalogoCelular({ storeId, activo, pc = false }: {
+    storeId: string | null
+    /** Es la pantalla que se ve (celular o PC): solo esa pide datos y escucha teclas */
+    activo: boolean
+    pc?: boolean
+}) {
     // La copia guardada deja pedir el catálogo sin esperar a saber la tienda
     const [copia] = useState(() => (typeof window === 'undefined' ? null : leerCopia()))
     const id = storeId ?? copia?.storeId ?? null
@@ -71,9 +94,9 @@ export function CatalogoCelular({ storeId, activo }: { storeId: string | null; a
     }, [])
 
     // Sin internet y solo con la copia del equipo: nada de stock viejo en pantalla
-    if (error && (!data || data === copiaDatos)) return <div className={cx(s.cat, s.base)}><div style={{ paddingTop: 80 }}><SinInternet onRetry={() => mutate()} que="tu catálogo" /></div></div>
-    if (!data || !id) return <Esqueleto />
-    return <Pantalla datos={data} storeId={id} mutar={mutate} />
+    if (error && (!data || data === copiaDatos)) return <div className={cx(s.cat, pc ? s.basePC : s.base)}><div style={{ paddingTop: 80 }}><SinInternet onRetry={() => mutate()} que="tu catálogo" /></div></div>
+    if (!data || !id || (pc && !activo)) return pc ? <EsqueletoPC /> : <Esqueleto />
+    return <Pantalla datos={data} storeId={id} mutar={mutate} pc={pc} activo={activo} />
 }
 
 function Esqueleto() {
@@ -89,6 +112,21 @@ function Esqueleto() {
                 <div className={s.grid}>
                     {Array.from({ length: 6 }, (_, i) => <div key={i}><div className={s.esqueleto} /><div className={s.esqueletoTexto} /></div>)}
                 </div>
+            </div>
+        </div>
+    )
+}
+
+function EsqueletoPC() {
+    return (
+        <div className={cx(s.cat, s.basePC)} aria-busy="true">
+            <div className={s.cabezaPC}>
+                <h1 className={s.tituloPC}>Catálogo</h1>
+                <span className={s.hb} style={{ width: 170 }} /><span className={cx(s.hb, s.hbVerde)} style={{ width: 230 }} />
+            </div>
+            <div className={s.barraHerramientas}><span className={s.field} style={{ width: 360, minHeight: 54, borderRadius: 18 }} /></div>
+            <div className={s.gridPC}>
+                {Array.from({ length: 10 }, (_, i) => <div key={i}><div className={s.esqueleto} style={{ borderRadius: 26 }} /><div className={s.esqueletoTexto} /></div>)}
             </div>
         </div>
     )
@@ -112,10 +150,12 @@ const Rejilla = memo(function Rejilla({ filas, infos, nuevo, entrada, alAbrir }:
     )
 })
 
-function Pantalla({ datos, storeId, mutar }: {
+function Pantalla({ datos, storeId, mutar, pc, activo }: {
     datos: DatosCatalogo
     storeId: string
     mutar: KeyedMutator<DatosCatalogo>
+    pc: boolean
+    activo: boolean
 }) {
     const { tienda, items, ventas } = datos
 
@@ -145,6 +185,11 @@ function Pantalla({ datos, storeId, mutar }: {
     const edlRef = useRef<HTMLElement>(null)
     const bordeRef = useRef<HTMLElement | null>(null)
     const veloRef = useRef<HTMLDivElement>(null)
+    // Solo PC: el velo desenfocado, la tarjeta centrada, el detalle de la derecha y el buscador
+    const scrimRef = useRef<HTMLDivElement>(null)
+    const dcardRef = useRef<HTMLDivElement>(null)
+    const dvRef = useRef<HTMLDivElement>(null)
+    const buscarRef = useRef<HTMLInputElement>(null)
     const relojAviso = useRef<ReturnType<typeof setTimeout>[]>([])
     const origen = useRef<{ clave: string } | null>(null)
     const enVuelo = useRef<string | null>(null)
@@ -263,13 +308,26 @@ function Pantalla({ datos, storeId, mutar }: {
 
     /* ── Capas que se mueven con resorte ───────────────────── */
     // Detalle: la cuadrícula baja a .94 y se oscurece; el detalle aparece
-    const movDetalle = useMovil({ d: 0 }, () => [
+    // PC: el velo desenfocado y la tarjeta aparecen; la galería queda quieta detrás
+    const movDetalle = useMovil({ d: 0 }, () => (pc ? [
+        [scrimRef.current, v => ({ opacity: String(entre01(v.d)) })],
+        [dcardRef.current, v => ({ opacity: String(entre01(v.d * 1.4)) })],
+    ] : [
         [baseRef.current, v => ({ transform: quieto() ? 'none' : mover(0, 0, 1 - 0.06 * entre01(v.d)), opacity: String(1 - 0.5 * entre01(v.d)) })],
         [detRef.current, v => ({ opacity: String(entre01(v.d)) })],
-    ])
+    ]))
     // Editar: entra por la derecha; el detalle se corre 30 % y se oscurece
     const movEditar = useMovil({ e: 0 }, () => {
-        const w = window.innerWidth, q0 = quieto()
+        const q0 = quieto()
+        if (pc) {
+            // Dentro de la tarjeta: el detalle se corre 30 % y se apaga, Editar entra por la derecha
+            const w = edlRef.current?.offsetWidth || 600
+            return [
+                [dvRef.current, v => ({ transform: q0 ? 'none' : mover(-0.3 * w * entre01(v.e)), opacity: String(1 - entre01(v.e)) })],
+                [edlRef.current, v => (q0 ? { transform: 'none', opacity: String(entre01(v.e)) } : { transform: mover(w * (1 - v.e)), opacity: '1' })],
+            ]
+        }
+        const w = window.innerWidth
         return [
             [detRef.current, v => ({ transform: q0 ? 'none' : mover(-0.3 * w * entre01(v.e)) })],
             [veloRef.current, v => ({ opacity: String(0.45 * entre01(v.e)) })],
@@ -277,22 +335,38 @@ function Pantalla({ datos, storeId, mutar }: {
         ]
     })
     // La copia que vuela entre la tarjeta y el hero
-    const movMorph = useMovil<EstadoMorph>({ x: 0, y: 0, s: 1, cx: 0, cy: 0, r: 0, f: 1, g: 0 }, () => [
-        [morphRef.current, v => pintarFlip(v)],
+    const movMorph = useMovil<EstadoMorph>({ x: 0, y: 0, s: 1, cx: 0, cy: 0, r: 0, f: 1, g: 0, r2: 0 }, () => [
+        [morphRef.current, v => pintarMorph(v)],
         [morphFigRef.current, v => ({ transform: `scale(${v.f})` })],
         [morphSombraRef.current, v => ({ opacity: String(entre01(v.g)) })],
     ])
 
-    const base = () => ({ w: window.innerWidth, h: ALTO_HERO })
-    const estadoTarjeta = (c: Caja): EstadoMorph => {
-        const e = estadoFlip(c, base(), 24)
-        return { ...e, f: FIGURA_TARJETA / (FIGURA_HERO * e.s), g: 0 }
+    /** Tamaño del hero: en celular todo el ancho × 300; en PC la mitad izquierda de la tarjeta */
+    const cajaHero = (): Caja => {
+        if (!pc) return { left: 0, top: 0, width: window.innerWidth, height: ALTO_HERO }
+        const r = heroRef.current!.getBoundingClientRect()
+        return { left: r.left, top: r.top, width: r.width, height: r.height }
     }
-    const estadoHero = (c: Caja): EstadoMorph => ({ ...estadoFlip(c, base(), 0), f: 1, g: 1 })
+    const base = () => { const c = cajaHero(); return { w: c.width, h: c.height } }
+    const estadoTarjeta = (c: Caja): EstadoMorph => {
+        const e = estadoFlip(c, base(), pc ? 26 : 24)
+        return { ...e, f: FIGURA_TARJETA / (FIGURA_HERO * e.s), g: 0, r2: e.r }
+    }
+    const estadoHero = (c: Caja): EstadoMorph => {
+        const e = estadoFlip(c, base(), pc ? 36 : 0)
+        return { ...e, f: 1, g: pc ? 0 : 1, r2: 0 }
+    }
+    /** La copia que vuela mide lo mismo que el hero */
+    const medirCopia = () => {
+        const m = morphRef.current
+        if (!m) return
+        const b = base()
+        m.style.width = `${b.w}px`; m.style.height = `${b.h}px`
+    }
     /** Dónde queda la tarjeta cuando la cuadrícula vuelve a tamaño normal */
     const cajaFinal = (th: HTMLElement): Caja => {
         const c = th.getBoundingClientRect()
-        const sc = quieto() ? 1 : 1 - 0.06 * entre01(movDetalle.valor().d)
+        const sc = quieto() || pc ? 1 : 1 - 0.06 * entre01(movDetalle.valor().d)
         const cx0 = window.innerWidth / 2, cy0 = window.innerHeight / 2
         return { left: cx0 + (c.left - cx0) / sc, top: cy0 + (c.top - cy0) / sc, width: c.width / sc, height: c.height / sc }
     }
@@ -301,7 +375,7 @@ function Pantalla({ datos, storeId, mutar }: {
     /** Botones de vidrio y la categoría: aparecen cuando la foto ya llegó al hero */
     const llego = (si: boolean) => { if (detRef.current) detRef.current.dataset.llego = String(si) }
     const fantasma = (clave: string | null, si: boolean) => {
-        const th = clave ? tarjetaDe(clave) : null
+        const th = clave ? tarjetaDe(gridRef.current, clave) : null
         if (!th) return
         if (si) th.dataset.fantasma = ''
         else delete th.dataset.fantasma
@@ -311,7 +385,7 @@ function Pantalla({ datos, storeId, mutar }: {
         const r = RESORTES.morph
         if (entrar) {
             const clave = origen.current?.clave ?? null
-            const th = clave ? tarjetaDe(clave) : null
+            const th = clave ? tarjetaDe(gridRef.current, clave) : null
             if (!clave || !th || quieto()) { llego(true); return movDetalle.ir({ d: 1 }, r) }
             llego(false)
             mostrarHero(false)
@@ -320,18 +394,19 @@ function Pantalla({ datos, storeId, mutar }: {
                 if (enVuelo.current && enVuelo.current !== clave) fantasma(enVuelo.current, false)
                 const img = morphImgRef.current
                 if (img?.decode) await Promise.race([img.decode().catch(() => {}), new Promise(res => setTimeout(res, 60))])
+                medirCopia()
                 movMorph.saltar(estadoTarjeta(th.getBoundingClientRect()))
             }
             enVuelo.current = clave
             mostrarCopia(true)
             fantasma(clave, true)
-            const hero: Caja = { left: 0, top: 0, width: window.innerWidth, height: ALTO_HERO }
+            const hero = cajaHero()
             const [aterrizo, abierto] = await Promise.all([movMorph.ir(estadoHero(hero), r), movDetalle.ir({ d: 1 }, r)])
             if (aterrizo) { mostrarHero(true); mostrarCopia(false); llego(true) }
             return abierto
         }
         const clave = enVuelo.current ?? origen.current?.clave ?? null
-        const th = clave ? tarjetaDe(clave) : null
+        const th = clave ? tarjetaDe(gridRef.current, clave) : null
         const hero = heroRef.current?.getBoundingClientRect()
         const volando = movMorph.moviendose && enVuelo.current === clave
         if (!clave || !th || quieto() || (!volando && (!hero || hero.bottom <= 80))) {
@@ -341,6 +416,7 @@ function Pantalla({ datos, storeId, mutar }: {
             return movDetalle.ir({ d: 0 }, r)
         }
         if (!volando && hero) {
+            medirCopia()
             movMorph.saltar(estadoHero(hero))
             enVuelo.current = clave
             mostrarCopia(true)
@@ -360,7 +436,7 @@ function Pantalla({ datos, storeId, mutar }: {
         return movEditar.ir({ e: entrar ? 1 : 0 }, RESORTES.empuje, v ? { velocidad: { e: v } } : {})
     })
     // Volver de Editar deslizando desde el borde izquierdo
-    useArrastre(bordeRef, editando, {
+    useArrastre(bordeRef, editando && !pc, {
         empezar: (dx, dy) => dx > 0 && Math.abs(dx) > Math.abs(dy),
         mover: dx => movEditar.saltar({ e: entre01(1 - dx / window.innerWidth) }),
         soltar: (dx, _dy, vx) => {
@@ -445,6 +521,139 @@ function Pantalla({ datos, storeId, mutar }: {
     const recargarCategorias = useCallback(() => { mutar() }, [mutar])
 
     const pedidos = tienda.pedidosNuevos
+    const ordenar = useCallback(() => {
+        const n = (orden + 1) % ORDENES.length
+        capturar(); setOrden(n)
+        if (!pc) avisar(ORDENES[n])
+    }, [orden, capturar, pc, avisar])
+    const elegirCat = useCallback((id: string) => { if (id !== catActual) { capturar(); setCat(id) } }, [catActual, capturar])
+
+    /* PC: teclas (N nuevo, E editar, / buscar, Esc cierra la capa de arriba).
+       Se escuchan antes que la barra lateral: aquí N es "Nuevo producto" */
+    const estadoTeclas = useRef({ sel, editando, creando, detalle })
+    useLayoutEffect(() => { estadoTeclas.current = { sel, editando, creando, detalle } })
+    useEffect(() => {
+        if (!pc || !activo) return
+        const tecla = (e: KeyboardEvent) => {
+            if (e.metaKey || e.ctrlKey || e.altKey) return
+            const { sel: abierto, editando: ed, creando: cr, detalle: it } = estadoTeclas.current
+            if (e.key === 'Escape') {
+                if (cr) { e.preventDefault(); setCreando(false) }
+                else if (ed) { e.preventDefault(); setEditando(false) }
+                else if (abierto) { e.preventDefault(); setSel(null) }
+                return
+            }
+            if (escribiendo(e.target) || e.repeat) return
+            const k = e.key.toLowerCase()
+            if (k === 'n' && !abierto && !cr) { e.preventDefault(); e.stopImmediatePropagation(); abrirCrear() }
+            else if (k === 'e' && abierto && !ed && !cr && it?.activo) { e.preventDefault(); abrirEditar() }
+            else if (e.key === '/' && !abierto && !cr) { e.preventDefault(); buscarRef.current?.focus() }
+        }
+        window.addEventListener('keydown', tecla, { capture: true })
+        return () => window.removeEventListener('keydown', tecla, { capture: true })
+    }, [pc, activo, abrirCrear, abrirEditar])
+
+    // PC: con una ventana encima, la galería de atrás no se mueve con la rueda
+    const capaPC = pc && (detVivo || creando)
+    useEffect(() => {
+        if (!capaPC) return
+        const raiz = document.documentElement
+        const antes = raiz.style.overflow
+        raiz.style.overflow = 'hidden'
+        return () => { raiz.style.overflow = antes }
+    }, [capaPC])
+
+    const morphCopia = (
+        <div ref={morphRef} className={cx(s.cat, s.morph)} aria-hidden="true"
+            style={{ width: '100vw', height: ALTO_HERO, background: morph?.src ? 'var(--toul-bg)' : morph ? fondoHero(tonoDe(morph.item.id)) : undefined }}>
+            {morph && (morph.src
+                // eslint-disable-next-line @next/next/no-img-element
+                ? <img ref={morphImgRef} className={s.foto} src={morph.src} alt="" decoding="sync" draggable={false} />
+                : <span ref={morphFigRef}><Figura forma={formaDe(morph.item)} tono={tonoDe(morph.item.id)} ancho={FIGURA_HERO} /></span>)}
+            <span ref={morphSombraRef} className={s.heroSombra} />
+        </div>
+    )
+    const toast = aviso && (
+        <div key={aviso.id} className={cx(s.cat, s.toast)} role="status" aria-live="polite" data-tono={aviso.tono} data-sale={aviso.sale}>
+            {aviso.tono === 'aviso' ? <IcoAlerta size={14} /> : <IcoCheck size={14} grosor={3} />}
+            {aviso.texto}
+        </div>
+    )
+    const avatarTienda = (
+        <span className={s.store}>
+            {tienda.logo
+                // eslint-disable-next-line @next/next/no-img-element
+                ? <img src={tienda.logo} alt="" />
+                : <span>{iniciales(tienda.nombre)}</span>}
+            {tienda.publica && <i />}
+        </span>
+    )
+    const aviso1 = pedidos.length > 0 && catActual !== ESCONDIDOS && (
+        <>
+            <span className={s.wa}><IcoWhatsapp /></span>
+            <span style={{ flex: 1, minWidth: 0 }}>
+                <span style={{ display: 'block', fontSize: 16, fontWeight: 700 }}>
+                    {pedidos.length === 1 ? '1 pedido nuevo' : `${pedidos.length} pedidos nuevos`}
+                </span>
+                <span style={{ display: 'block', fontSize: 13, color: 'var(--c-t60)', marginTop: 2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                    {pedidos.slice(0, 2).map(p => p.cliente.split(' ')[0]).join(' y ')}{pedidos.length > 2 ? ` y ${pedidos.length - 2} más` : ''} · {haceCuanto(pedidos[0].creado)}
+                </span>
+            </span>
+        </>
+    )
+
+    if (pc) return (
+        <>
+            <div ref={baseRef} className={cx(s.cat, s.basePC)} aria-hidden={!!sel} inert={!!sel}>
+                <div className={s.cabezaPC}>
+                    <h1 className={s.tituloPC}>Catálogo</h1>
+                    <Link href="/settings/catalogo" className={cx(s.hb, s.pr)}>{avatarTienda}Mi tienda</Link>
+                    <button className={cx(s.hb, s.hbVerde, s.pr)} onClick={abrirCrear}>
+                        <span className={s.hbMas}><IcoMas size={18} grosor={2.6} /></span>Nuevo producto<span className={cx(s.kbd, s.kbdOscuro)}>N</span>
+                    </button>
+                </div>
+                <div className={s.barraHerramientas}>
+                    <label className={cx(s.field, s.buscarPC)}>
+                        <span style={{ color: 'var(--c-t45)', display: 'flex' }}><IcoLupa /></span>
+                        <input ref={buscarRef} aria-label="Buscar producto" placeholder="Buscar" value={q}
+                            onChange={e => { capturar(); setQ(e.target.value) }}
+                            onKeyDown={e => { if (e.key === 'Escape') { e.currentTarget.blur() } }} enterKeyHint="search" />
+                        {!q && <span className={s.kbd}>/</span>}
+                    </label>
+                    <div className={s.chipsPC}>
+                        {chips.map(c => (
+                            <button key={c.id} className={s.chip} data-on={catActual === c.id} onClick={() => elegirCat(c.id)}>{c.nombre}</button>
+                        ))}
+                    </div>
+                    <button className={cx(s.hb, s.pr, s.ordenPC)} onClick={ordenar} aria-label={`Ordenar. Ahora: ${ORDENES[orden]}`}>
+                        <IcoOrdenar />{ORDENES[orden]}
+                    </button>
+                </div>
+                {aviso1 && (
+                    <div className={cx(s.ordb, s.ordbPC)}>
+                        {aviso1}
+                        <span className={s.verPedidos}>Ver pedidos<IcoDerecha size={18} /></span>
+                    </div>
+                )}
+                <div ref={gridRef} className={s.gridPC}>
+                    <Rejilla filas={filas} infos={infos} nuevo={nuevo} entrada={entrada} alAbrir={abrir} />
+                </div>
+                {filas.length === 0 && <div className={s.vacio}>No hay productos aquí</div>}
+            </div>
+
+            <DetallePC item={detalle} abierto={!!sel} vivo={detVivo} capaRef={detRef} scrimRef={scrimRef} tarjetaRef={dcardRef}
+                heroRef={heroRef} dvRef={dvRef} edRef={edlRef} ventas={detalle ? ventas[detalle.clave] : undefined} buscar={buscar}
+                categorias={tienda.categorias} alCerrar={cerrar} alEditar={abrirEditar} alCambiarTienda={cambiarTienda} alMostrar={mostrar}
+                editar={edVivo && detalle ? <Formulario key={vecesEditar} item={detalle} categorias={tienda.categorias} items={items} buscar={buscar}
+                    storeId={storeId} alCerrar={cerrarEditar} alGuardar={guardarCambios} alEsconder={esconder} avisar={avisar} /> : null} />
+
+            {morphCopia}
+
+            <CrearPC abierto={creando} veces={vecesCrear} storeId={storeId} categorias={tienda.categorias} items={items}
+                buscar={buscar} alCerrar={cerrarCrear} alCreado={creado} alCategoria={recargarCategorias} avisar={avisar} />
+            {toast}
+        </>
+    )
 
     return (
         <>
@@ -452,16 +661,7 @@ function Pantalla({ datos, storeId, mutar }: {
                 <div className={s.cabeza}>
                     <h1 className={s.titulo}>Catálogo</h1>
                     <div className={s.dosBotones}>
-                        <Link href="/settings/catalogo" className={cx(s.hb, s.pr)}>
-                            <span className={s.store}>
-                                {tienda.logo
-                                    // eslint-disable-next-line @next/next/no-img-element
-                                    ? <img src={tienda.logo} alt="" />
-                                    : <span>{iniciales(tienda.nombre)}</span>}
-                                {tienda.publica && <i />}
-                            </span>
-                            Mi tienda
-                        </Link>
+                        <Link href="/settings/catalogo" className={cx(s.hb, s.pr)}>{avatarTienda}Mi tienda</Link>
                         <button className={cx(s.hb, s.hbVerde, s.pr)} onClick={abrirCrear}>
                             <span className={s.hbMas}><IcoMas size={18} grosor={2.6} /></span>Nuevo producto
                         </button>
@@ -473,30 +673,22 @@ function Pantalla({ datos, storeId, mutar }: {
                                 onChange={e => { capturar(); setQ(e.target.value) }} enterKeyHint="search" />
                         </label>
                         <button className={cx(s.circ, s.pr)} style={{ width: 50, height: 50, borderRadius: 16 }} aria-label={`Ordenar. Ahora: ${ORDENES[orden]}`}
-                            onClick={() => { const n = (orden + 1) % ORDENES.length; capturar(); setOrden(n); avisar(ORDENES[n]) }}>
+                            onClick={ordenar}>
                             <IcoOrdenar />
                         </button>
                     </div>
                     <div className={cx(s.sc, s.chips)}>
                         {chips.map(c => (
                             <button key={c.id} className={s.chip} data-on={catActual === c.id}
-                                onClick={() => { if (c.id !== catActual) { capturar(); setCat(c.id) } }}>{c.nombre}</button>
+                                onClick={() => elegirCat(c.id)}>{c.nombre}</button>
                         ))}
                     </div>
                 </div>
 
                 <div className={cx(s.sc, s.lista)}>
-                    {pedidos.length > 0 && catActual !== ESCONDIDOS && (
+                    {aviso1 && (
                         <div className={s.ordb}>
-                            <span className={s.wa}><IcoWhatsapp /></span>
-                            <span style={{ flex: 1, minWidth: 0 }}>
-                                <span style={{ display: 'block', fontSize: 16, fontWeight: 700 }}>
-                                    {pedidos.length === 1 ? '1 pedido nuevo' : `${pedidos.length} pedidos nuevos`}
-                                </span>
-                                <span style={{ display: 'block', fontSize: 13, color: 'var(--c-t60)', marginTop: 2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                                    {pedidos.slice(0, 2).map(p => p.cliente.split(' ')[0]).join(' y ')}{pedidos.length > 2 ? ` y ${pedidos.length - 2} más` : ''} · {haceCuanto(pedidos[0].creado)}
-                                </span>
-                            </span>
+                            {aviso1}
                             <span style={{ color: 'var(--c-t50)', display: 'flex' }}><IcoDerecha size={18} /></span>
                         </div>
                     )}
@@ -511,14 +703,7 @@ function Pantalla({ datos, storeId, mutar }: {
                 heroRef={heroRef} scrollRef={detScrollRef} alVolver={cerrar} alEditar={abrirEditar}
                 alCambiarTienda={cambiarTienda} alMostrar={mostrar} />
 
-            <div ref={morphRef} className={cx(s.cat, s.morph)} aria-hidden="true"
-                style={{ width: '100vw', height: ALTO_HERO, background: morph?.src ? 'var(--toul-bg)' : morph ? fondoHero(tonoDe(morph.item.id)) : undefined }}>
-                {morph && (morph.src
-                    // eslint-disable-next-line @next/next/no-img-element
-                    ? <img ref={morphImgRef} className={s.foto} src={morph.src} alt="" decoding="sync" draggable={false} />
-                    : <span ref={morphFigRef}><Figura forma={formaDe(morph.item)} tono={tonoDe(morph.item.id)} ancho={FIGURA_HERO} /></span>)}
-                <span ref={morphSombraRef} className={s.heroSombra} />
-            </div>
+            {morphCopia}
 
             <div ref={veloRef} className={s.edVelo} data-vivo={edVivo} aria-hidden="true" />
             <Editar item={edVivo ? detalle : null} abierto={editando} vivo={edVivo} veces={vecesEditar} capaRef={edlRef}
@@ -528,12 +713,7 @@ function Pantalla({ datos, storeId, mutar }: {
             <Crear abierto={creando} veces={vecesCrear} fondoRef={baseRef} storeId={storeId} categorias={tienda.categorias} items={items}
                 buscar={buscar} alCerrar={cerrarCrear} alCreado={creado} alCategoria={recargarCategorias} avisar={avisar} />
 
-            {aviso && (
-                <div key={aviso.id} className={cx(s.cat, s.toast)} role="status" aria-live="polite" data-tono={aviso.tono} data-sale={aviso.sale}>
-                    {aviso.tono === 'aviso' ? <IcoAlerta size={14} /> : <IcoCheck size={14} grosor={3} />}
-                    {aviso.texto}
-                </div>
-            )}
+            {toast}
         </>
     )
 }

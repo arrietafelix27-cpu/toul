@@ -48,6 +48,8 @@ function Seccion({ icono, titulo, derecha }: { icono: ReactNode; titulo: string;
     )
 }
 
+export const SIN_VENTAS_DETALLE = SIN_VENTAS
+
 export function Detalle({ item, abierto, vivo, capaRef, ventas, buscar, categorias, heroRef, scrollRef, alVolver, alEditar, alCambiarTienda, alMostrar }: {
     item: Item | null
     abierto: boolean
@@ -84,6 +86,52 @@ function Contenido({ item, ventas, buscar, categorias, heroRef, scrollRef, alVol
     alEditar: () => void
     alCambiarTienda: () => void
     alMostrar: () => void
+}) {
+    const vivo = item.activo
+    return (
+        <>
+            <div ref={scrollRef} className={cx(s.sc, s.detScroll)} data-abajo={!item.activo}>
+                <div ref={heroRef} className={s.hero} style={{ background: item.imagen ? 'var(--toul-bg)' : fondoHero(tonoDe(item.id)) }}>
+                    <GaleriaHero key={item.clave} item={item} />
+                    <span className={s.heroSombra} aria-hidden="true" />
+                </div>
+                <div className={s.cuerpo}>
+                    <CuerpoDetalle item={item} ventas={ventas} buscar={buscar} categorias={categorias} alCambiarTienda={alCambiarTienda} />
+                    {vivo && (
+                        <Link className={cx(s.up, s.pr, s.invl)} style={d(400)} href={item.tipo === 'combo' ? '/inventory' : `/inventory/${item.id}`}>
+                            Ver en inventario
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
+                        </Link>
+                    )}
+                </div>
+            </div>
+
+            <div className={cx(s.sombraArriba, s.tapa)} aria-hidden="true" />
+            <button className={cx(s.circ, s.pr, s.volver, s.tapa)} onClick={alVolver} aria-label="Volver"><IcoIzquierda /></button>
+            {vivo && (
+                <button className={cx(s.circ, s.pr, s.fab, s.tapa)} onClick={alEditar} aria-label="Editar">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z" /><path d="m13.5 6.5 4 4" /></svg>
+                </button>
+            )}
+
+            {!vivo && (
+                <div className={cx(s.barraAbajo, s.up)} style={d(200)}>
+                    <button className={s.go} onClick={alMostrar}>Volver a mostrar</button>
+                </div>
+            )}
+        </>
+    )
+}
+
+/** Lo de abajo del hero: nombre y precio, ganancia, 7 días, inventario,
+    presentaciones o lo que trae, y "En tu tienda". En PC va a la derecha
+    de la tarjeta centrada (la foto queda a la izquierda). */
+export function CuerpoDetalle({ item, ventas, buscar, categorias, alCambiarTienda }: {
+    item: Item
+    ventas: Ventas
+    buscar: Busqueda
+    categorias: Categoria[]
+    alCambiarTienda: () => void
 }) {
     const info = infoTarjeta(item, buscar)
     const tono = tonoDe(item.id)
@@ -132,12 +180,6 @@ function Contenido({ item, ventas, buscar, categorias, heroRef, scrollRef, alVol
 
     return (
         <>
-            <div ref={scrollRef} className={cx(s.sc, s.detScroll)} data-abajo={!vivo}>
-                <div ref={heroRef} className={s.hero} style={{ background: item.imagen ? 'var(--toul-bg)' : fondoHero(tono) }}>
-                    <GaleriaHero key={item.clave} item={item} />
-                    <span className={s.heroSombra} aria-hidden="true" />
-                </div>
-                <div className={s.cuerpo}>
                     <div className={cx(s.up, s.cabDet)} style={d(110)}>
                         {categoria && <span className={cx(s.pill2, s.tapa)}>{categoria}</span>}
                         <div className={s.nombreDet}>{item.nombre}</div>
@@ -272,28 +314,6 @@ function Contenido({ item, ventas, buscar, categorias, heroRef, scrollRef, alVol
                         </div>
                     </div>
 
-                    {vivo && (
-                        <Link className={cx(s.up, s.pr, s.invl)} style={d(400)} href={item.tipo === 'combo' ? '/inventory' : `/inventory/${item.id}`}>
-                            Ver en inventario
-                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
-                        </Link>
-                    )}
-                </div>
-            </div>
-
-            <div className={cx(s.sombraArriba, s.tapa)} aria-hidden="true" />
-            <button className={cx(s.circ, s.pr, s.volver, s.tapa)} onClick={alVolver} aria-label="Volver"><IcoIzquierda /></button>
-            {vivo && (
-                <button className={cx(s.circ, s.pr, s.fab, s.tapa)} onClick={alEditar} aria-label="Editar">
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z" /><path d="m13.5 6.5 4 4" /></svg>
-                </button>
-            )}
-
-            {!vivo && (
-                <div className={cx(s.barraAbajo, s.up)} style={d(200)}>
-                    <button className={s.go} onClick={alMostrar}>Volver a mostrar</button>
-                </div>
-            )}
         </>
     )
 }
