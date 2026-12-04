@@ -1,11 +1,11 @@
 'use client'
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type KeyboardEvent, type RefObject } from 'react'
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type KeyboardEvent, type RefObject } from 'react'
 import { RESORTES, caucho, proyectar, quieto } from '@/lib/motion/resorte'
 import { mover } from '@/lib/motion/movil'
 import { useArrastre, useCapa, useMovil } from '@/lib/motion/hooks'
 import s from './catalogo.module.css'
-import { IcoCerrar, IcoCheck, IcoDerecha, IcoIzquierda, IcoLupa, IcoMas } from '@/components/pos/ui/Iconos'
+import { IcoCerrar, IcoCheck, IcoDerecha, IcoIzquierda, IcoLupa } from '@/components/pos/ui/Iconos'
 import { explainError } from '@/lib/errors'
 import {
     crearCategoria, crearCombo, crearConPresentaciones, crearSimple, subirFoto,
@@ -145,6 +145,7 @@ function Pasos({ storeId, categorias, items, buscar, alCerrar, alCreado, alCateg
     const [mismo, setMismo] = useState(false)
     const [precios, setPrecios] = useState<Record<string, number>>({})
     const [unidadesDe, setUnidadesDe] = useState<Record<string, number>>({})
+    const [costosDe, setCostosDe] = useState<Record<string, number>>({})
     const [partes, setPartes] = useState<ItemCombo[]>([])
     const [cq, setCq] = useState('')
     const [publico, setPublico] = useState(true)
@@ -168,7 +169,7 @@ function Pasos({ storeId, categorias, items, buscar, alCerrar, alCreado, alCateg
         setTipo(i); setPaso(1)
         // Otro tipo arranca arriba, no donde quedó el anterior
         if (pantalla.current) pantalla.current.scrollTop = 0
-        setPrecio(0); setCosto(0); setUnidades(0); setAtributo(null); setValores([]); setPrecios({}); setUnidadesDe({}); setMismo(false); setPartes([]); setCq(''); setNuevoAtributo(null); setNuevoValor(null)
+        setPrecio(0); setCosto(0); setUnidades(0); setAtributo(null); setValores([]); setPrecios({}); setUnidadesDe({}); setCostosDe({}); setMismo(false); setPartes([]); setCq(''); setNuevoAtributo(null); setNuevoValor(null)
     }
     const atras = () => (paso === 0 ? alCerrar() : setPaso(p => p - 1))
 
@@ -180,9 +181,11 @@ function Pasos({ storeId, categorias, items, buscar, alCerrar, alCreado, alCateg
     const valoresDe = atributo ? [...(VALORES[atributo] ?? []), ...(valoresPropios[atributo] ?? [])] : []
     const nota = notaCombo(partes, precio, buscar)
 
+    // Unidades sin costo bajan el costo promedio e inflan Ganaste: si hay unidades, el costo es obligatorio
     const incompleto = !nombre.trim() || (tipo === 1
-        ? (!atributo || valores.length === 0 || (mismo ? !precio : valores.some(v => !precios[v])))
-        : tipo === 2 ? (partes.length < 2 || !precio) : !precio)
+        ? (!atributo || valores.length === 0 || (mismo ? !precio : valores.some(v => !precios[v]))
+            || valores.some(v => (unidadesDe[v] || 0) > 0 && !costosDe[v]))
+        : tipo === 2 ? (partes.length < 2 || !precio) : (!precio || (unidades > 0 && !costo)))
     const unidadesVar = valores.reduce((suma, v) => suma + (unidadesDe[v] || 0), 0)
 
     const precioVista = tipo === 1 && !mismo && valores.length
@@ -232,7 +235,10 @@ function Pasos({ storeId, categorias, items, buscar, alCerrar, alCreado, alCateg
             let clave: string
             if (tipo === 0) clave = `p:${await crearSimple(storeId, base, precio, costo, unidades)}`
             else if (tipo === 1) clave = `p:${await crearConPresentaciones(base, atributo ?? 'Presentación',
-                valores.map(v => ({ nombre: v, precio: mismo ? precio : precios[v] || 0, unidades: unidadesDe[v] || 0 })))}`
+                valores.map(v => {
+                    const u = unidadesDe[v] || 0
+                    return { nombre: v, precio: mismo ? precio : precios[v] || 0, unidades: u, costo: u > 0 ? costosDe[v] || 0 : 0 }
+                }))}`
             else clave = `c:${await crearCombo(storeId, base, precio, partes)}`
             alCreado(clave)
         } catch (err) {
@@ -281,18 +287,16 @@ function Pasos({ storeId, categorias, items, buscar, alCerrar, alCreado, alCateg
                 <div inert={paso !== 1}>
                     <div ref={pantalla} className={cx(s.sc, s.pasoScroll)}>
                         <div className={s.tituloPaso} style={{ marginTop: 4 }}>{TIPOS[tipo].nombre}</div>
-                        <div className={s.fotosGrid} style={{ marginTop: 16 }}>
-                            <button className={cx(s.fotoMain, s.pr)} onClick={elegirFoto} style={vistaFoto ? undefined : { background: 'var(--c-s5)' }}>
-                                {vistaFoto
-                                    // eslint-disable-next-line @next/next/no-img-element
-                                    ? <img className={cx(s.foto, s.pop)} src={vistaFoto} alt="" />
-                                    : <><IcoCamara size={26} />Agregar fotos</>}
-                            </button>
-                            {[0, 1].map(i => (
-                                <button key={i} className={cx(s.fotoSlot, s.pr)} onClick={elegirFoto} aria-label="Agregar otra foto"><IcoMas size={18} grosor={2.2} /></button>
-                            ))}
-                            <input ref={archivo} className={s.oculto} type="file" accept="image/*" onChange={alElegirFoto} />
-                        </div>
+                        <button className={cx(s.fotoUna, s.pr)} onClick={elegirFoto} style={{ marginTop: 16 }}>
+                            {vistaFoto
+                                ? <>
+                                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                                    <img className={cx(s.foto, s.pop)} src={vistaFoto} alt="" />
+                                    <span className={s.fotoEtiqueta}>Cambiar foto</span>
+                                </>
+                                : <><IcoCamara size={26} />Agregar foto</>}
+                        </button>
+                        <input ref={archivo} className={s.oculto} type="file" accept="image/*" onChange={alElegirFoto} />
                         <div className={s.grp} style={{ marginTop: 12 }}>
                             <div className={s.gr}>
                                 <input className={s.gin} aria-label="Nombre" placeholder="Nombre" value={nombre} onChange={e => setNombre(e.target.value)} />
@@ -329,7 +333,7 @@ function Pasos({ storeId, categorias, items, buscar, alCerrar, alCreado, alCateg
                                     <div className={s.gr}>
                                         <span className={s.fl}>Te costó cada uno</span>
                                         <span className={s.fi}>
-                                            <input aria-label="Costo" inputMode="numeric" placeholder="Opcional" value={campoPlata(costo)} onChange={e => setCosto(digitos(e.target.value))} />
+                                            <input aria-label="Costo" inputMode="numeric" placeholder={unidades > 0 ? '$0' : 'Opcional'} value={campoPlata(costo)} onChange={e => setCosto(digitos(e.target.value))} />
                                         </span>
                                     </div>
                                     {margen !== null && margen > -100 && (
@@ -420,7 +424,8 @@ function Pasos({ storeId, categorias, items, buscar, alCerrar, alCreado, alCateg
                                             </div>
                                         )}
                                         {valores.map(v => (
-                                            <div key={v} className={cx(s.gr, s.pop)}>
+                                            <Fragment key={v}>
+                                            <div className={cx(s.gr, s.pop)}>
                                                 <span className={cx(s.fl, s.flFuerte)}>{v}</span>
                                                 {!mismo && (
                                                     <span className={s.fi}>
@@ -434,6 +439,20 @@ function Pasos({ storeId, categorias, items, buscar, alCerrar, alCreado, alCateg
                                                     <span style={{ fontSize: 14 }}>und</span>
                                                 </span>
                                             </div>
+                                            {(unidadesDe[v] || 0) > 0 && (
+                                                <div className={s.bajaLinea}>
+                                                    <div>
+                                                        <div className={s.gr}>
+                                                            <span className={s.fl}>Te costó cada una</span>
+                                                            <span className={s.fi}>
+                                                                <input aria-label={`Costo de ${v}`} inputMode="numeric" placeholder="$0" value={campoPlata(costosDe[v] ?? 0)} style={{ width: 100 }}
+                                                                    onChange={e => setCostosDe(c => ({ ...c, [v]: digitos(e.target.value) }))} />
+                                                            </span>
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                            )}
+                                            </Fragment>
                                         ))}
                                     </div>
                                 )}

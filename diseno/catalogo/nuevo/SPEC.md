@@ -252,6 +252,22 @@ Source of truth: `prototipos/catalogo-celular.html` (updated) and `capturas/v2/c
 9. "Ver en inventario ›" as a centered quiet text link at the end.
 Motion: blocks stagger in (≈50ms steps), gain bar segments scale in, bars grow from the bottom one by one (40ms stagger), all settled < 800ms.
 
-**Nuevo producto (3 steps instead of 4):** 1) ¿Qué vas a crear? 2) one screen with everything: title = type name (24px), photo grid (main 2/3 + two small slots, 156px tall), "Nombre" field, "Categoría" chips, then the type block: *Producto* → "Precio" group (Lo vendes a / Te costó cada uno, iOS-style rows label-left value-right with "$" inside the value, margin bar + "Ganas por cada uno $X · Y%" when both are set, "Ganar 30/40/50%" chips) and "¿Cuántas tienes hoy? N und"; *Con presentaciones* → "¿Qué cambia entre ellas?" chips (+ Otro), "Añade tus presentaciones" value chips (+ Otra), then a group with "Mismo precio para todas" switch (off by default) and one row per presentation: name | price | units ("0 und") — units per presentation are the opening stock; *Combo* → "Qué trae" tray + search + POS-style rows, pinned "Precio del combo" (24px) with the live note. "Siguiente" enabled only when name + price(s) are valid. 3) Así lo verán (unchanged).
+**Nuevo producto (3 steps instead of 4):** 1) ¿Qué vas a crear? 2) one screen with everything: title = type name (24px), one full-width photo tile (156px tall, "Agregar foto" / "Cambiar foto"; one photo per product until after launch), "Nombre" field, "Categoría" chips, then the type block: *Producto* → "Precio" group (Lo vendes a / Te costó cada uno, iOS-style rows label-left value-right with "$" inside the value, margin bar + "Ganas por cada uno $X · Y%" when both are set, "Ganar 30/40/50%" chips) and "¿Cuántas tienes hoy? N und" — when units > 0, "Te costó cada uno" is required (placeholder "$0" instead of "Opcional"); *Con presentaciones* → "¿Qué cambia entre ellas?" chips (+ Otro), "Añade tus presentaciones" value chips (+ Otra), then a group with "Mismo precio para todas" switch (off by default) and one row per presentation: name | price | units ("0 und") — units per presentation are the opening stock; when a presentation has units > 0, a second line "Te costó cada una $" slides in under it (≈280ms, no divider) and is required (sent as `variants[].cost`; 0 units → no cost asked); *Combo* → "Qué trae" tray + search + POS-style rows, pinned "Precio del combo" (24px) with the live note. "Siguiente" enabled only when name + price(s) are valid and every opening unit has a cost (numbers are sacred: units without cost lower the average cost and inflate Ganaste). 3) Así lo verán (unchanged).
 
-**Editar (same content, new form style):** photo grid like Nuevo producto with "Principal" badge; one group with Nombre + Referencia (opcional); Categoría chips; *Producto* → group "Lo vendes a $X" + read-only "Costo promedio $Y" (gray); *Presentaciones* → capsule per presentation (name input, price input with $ inside, eye to hide from store) + "+ Agregar presentación" + read-only Costo promedio; *Combo* → capsules with steppers, "+ Agregar producto", group "Precio del combo" with the savings note inside; Descripción textarea in a group. "Guardar cambios" pinned at the bottom (disabled until something changes). Esconder pill stays top-right.
+**Editar (same content, new form style):** single photo tile like Nuevo producto ("Cambiar foto"); one group with Nombre + Referencia (opcional); Categoría chips; *Producto* → group "Lo vendes a $X" + read-only "Costo promedio $Y" (gray); *Presentaciones* → capsule per presentation (name input, price input with $ inside, eye to hide from store) + "+ Agregar presentación" + read-only Costo promedio; *Combo* → capsules with steppers, "+ Agregar producto", group "Precio del combo" with the savings note inside; Descripción textarea in a group. "Guardar cambios" pinned at the bottom (disabled until something changes). Esconder pill stays top-right.
+
+## 12. Pendientes antes del lanzamiento
+
+a) **Fotos más livianas al subirlas:** reducir el tamaño de cada foto en el celular antes de subirla, para no depender de la cuota de imágenes de Vercel (plan Hobby: 5.000 por mes; si se pasa, las fotos nuevas dejan de verse hasta el siguiente ciclo).
+
+b) **Cifras de más de 30 px fuera de Inicio** (regla: 44–46 px solo en Inicio; en lo demás máximo 28–30 px y números tabulares). Se corrigen cuando se rediseñe cada módulo:
+- Inventario: Plata en mercancía 46 px; detalle del producto 44 px.
+- Reportes: Ganaste 44 px (52 px en PC).
+- Nueva venta / POS: totales 46–52 px, campo de valor 48 px, logro 46 px.
+- Turnos: 44 px.
+- Código de equipo: 44 px.
+- Registrar movimiento: campo de valor 40 px.
+- Proveedores (lista y detalle): 38 px.
+- Te deben: 38 px.
+- Detalle de cliente, Compras, Conteo y Caja: 34 px.
+- Detalle de movimiento: 32 px.

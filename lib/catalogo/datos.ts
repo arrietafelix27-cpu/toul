@@ -391,14 +391,15 @@ export async function crearSimple(storeId: string, base: NuevoBase, precio: numb
     return data.id
 }
 
-/** Las unidades de cada presentación entran como Inventario inicial (dentro de la misma función) */
-export async function crearConPresentaciones(base: NuevoBase, atributo: string, presentaciones: { nombre: string; precio: number; unidades: number }[]): Promise<string> {
+/** Las unidades de cada presentación entran como Inventario inicial con su costo (dentro de la misma
+    función, por toul_stock_inicial): el costo promedio queda en lo que costó */
+export async function crearConPresentaciones(base: NuevoBase, atributo: string, presentaciones: { nombre: string; precio: number; unidades: number; costo: number }[]): Promise<string> {
     const { data, error } = await supabase.rpc('toul_create_variant_product', {
         payload: {
             name: base.nombre.trim(), categoryId: base.categoriaId, imageUrl: base.imagen,
             description: base.descripcion.trim(), reference: base.referencia.trim(), isPublic: base.publico,
             attributes: [atributo],
-            variants: presentaciones.map(p => ({ name: p.nombre, price: Math.round(p.precio), cost: 0, stock: Math.max(0, Math.round(p.unidades)) })),
+            variants: presentaciones.map(p => ({ name: p.nombre, price: Math.round(p.precio), cost: Math.max(0, Math.round(p.costo)), stock: Math.max(0, Math.round(p.unidades)) })),
         },
     })
     if (error) throw error

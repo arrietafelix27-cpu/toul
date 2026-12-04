@@ -7,8 +7,7 @@ import { explainError } from '@/lib/errors'
 import { subirFoto, type Categoria, type Edicion, type Item, type ItemCombo } from '@/lib/catalogo/datos'
 import { campoPlata, digitos, plata, porSeparado, type Busqueda } from '@/lib/catalogo/formato'
 import { costoDeProducto } from '@/lib/inventory/calculos'
-import { Arte, IcoOjo, IcoOjoTachado, cx, fondoDe, fondoHero } from './Tarjeta'
-import { tonoDe } from '@/lib/catalogo/formato'
+import { Arte, IcoCamara, IcoOjo, IcoOjoTachado, cx, fondoDe } from './Tarjeta'
 
 /* ══════════════════════════════════════════════════════════════
    Editar: entra por la derecha encima del detalle (el resorte y el
@@ -200,21 +199,17 @@ function Formulario({ item, categorias, items, buscar, storeId, alCerrar, alGuar
             </div>
 
             <div className={cx(s.sc, s.edScroll)}>
-                <div className={s.fotosGrid}>
-                    <button className={cx(s.fotoMain, s.pr)} onClick={elegirFoto} disabled={ocupado} aria-label="Cambiar foto principal"
-                        style={{ background: ed.imagen || vistaLocal ? 'var(--c-s5)' : fondoHero(tonoDe(item.id)) }}>
-                        <span key={vistaItem.imagen ?? 'sin'} className={cx(s.foto, vistaLocal && s.pop)} style={{ display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                            <Arte item={vistaItem} ancho={64} tam="mini" />
-                        </span>
-                        <span className={s.principal}>Principal</span>
-                    </button>
-                    {[0, 1].map(i => (
-                        <button key={i} className={cx(s.fotoSlot, s.pr)} onClick={elegirFoto} disabled={ocupado} aria-label="Agregar foto">
-                            <IcoMas size={18} grosor={2.2} />
-                        </button>
-                    ))}
-                    <input ref={archivo} className={s.oculto} type="file" accept="image/*" onChange={subir} />
-                </div>
+                <button className={cx(s.fotoUna, s.pr)} onClick={elegirFoto} disabled={ocupado}>
+                    {vistaItem.imagen
+                        ? <>
+                            <span key={vistaItem.imagen} className={cx(s.foto, vistaLocal && s.pop)} style={{ display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                                <Arte item={vistaItem} ancho={64} tam="mini" />
+                            </span>
+                            <span className={s.fotoEtiqueta}>Cambiar foto</span>
+                        </>
+                        : <><IcoCamara size={26} />Agregar foto</>}
+                </button>
+                <input ref={archivo} className={s.oculto} type="file" accept="image/*" onChange={subir} />
 
                 <div className={s.grp} style={{ marginTop: 12 }}>
                     <div className={s.gr}>
