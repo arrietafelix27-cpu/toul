@@ -8,6 +8,7 @@ import { useCreditApproval, type CreditApprovalState } from '@/lib/isla/useCredi
 import { createClient } from '@/lib/supabase/client'
 import { loadReceiptData, printReceipt } from '@/lib/isla/receipt'
 import { listPendingSales, queueSale, removePendingSale } from '@/lib/isla/offline'
+import { ventaHecha } from '@/lib/pedidos/datos'
 import type { ReceiptData } from '@/lib/isla/types'
 import type { CartItem, PaymentSplit } from '@/lib/types'
 import { revisarVenta, type Revision } from './permisos'
@@ -283,6 +284,8 @@ export function useCobro(): CobroState {
         }
 
         const terminar = (saleId: string | null, cambio: number | null) => {
+            // Si venía de un pedido de la tienda, el pedido pasa a Vendido
+            void ventaHecha(saleId, cart.cartMap, payment.selectedCustomer?.id ?? null)
             const change = cambio ?? foto.change
             const hecha: VentaHecha = { ...foto, saleId, offline: !saleId, change, receipt: { ...receipt, change } }
             setEnviando(false)

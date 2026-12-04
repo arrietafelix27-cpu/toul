@@ -576,6 +576,7 @@ export function MiTienda({ storeId }: { storeId: string | null }) {
                                                     </button>
                                                 )}
                                             </div>
+                                            <Link href="/products" className={cx(s.verPedidos, cat.pr)} onClick={() => { try { sessionStorage.setItem('toul-abrir-pedidos', '1') } catch { /* nada */ } }}>Ver pedidos<IcoDerecha size={16} /></Link>
                                             {editNum && (
                                                 <form className={s.numeroCampo} onSubmit={e => { e.preventDefault(); guardarNumero() }}>
                                                     <input className={s.campo} type="tel" inputMode="numeric" autoComplete="tel" autoFocus value={num}

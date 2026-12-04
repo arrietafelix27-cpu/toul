@@ -20,6 +20,7 @@ import { Detalle } from './Detalle'
 import { Editar } from './Editar'
 import { Crear, CrearPC } from './Crear'
 import { DetallePC } from './DetallePC'
+import { Pedidos } from './Pedidos'
 import { Formulario } from './Editar'
 
 /* ══════════════════════════════════════════════════════════════
@@ -168,6 +169,21 @@ function Pantalla({ datos, storeId, mutar, pc, activo }: {
     const [editando, setEditando] = useState(false)
     const [vecesEditar, setVecesEditar] = useState(0)
     const [creando, setCreando] = useState(false)
+    const [verPedidos, setVerPedidos] = useState(false)
+    const abrirPedidos = useCallback(() => setVerPedidos(true), [])
+    const recargar = useCallback(() => { void mutar() }, [mutar])
+    // "Ver pedidos" en Mi tienda deja dicho que se abra Pedidos al llegar.
+    // La seña se borra cuando la pantalla ya quedó (al cargar se monta dos veces)
+    useEffect(() => {
+        if (!activo) return
+        let pedida = false
+        try { pedida = sessionStorage.getItem('toul-abrir-pedidos') === '1' } catch { /* nada */ }
+        if (!pedida) return
+        setVerPedidos(true)
+        const t = setTimeout(() => { try { sessionStorage.removeItem('toul-abrir-pedidos') } catch { /* nada */ } }, 1500)
+        return () => clearTimeout(t)
+    }, [activo])
+    const cerrarPedidos = useCallback(() => setVerPedidos(false), [])
     const [vecesCrear, setVecesCrear] = useState(0)
     const [nuevo, setNuevo] = useState<string | null>(null)
     const [aviso, setAviso] = useState<Aviso>(null)
@@ -530,12 +546,14 @@ function Pantalla({ datos, storeId, mutar, pc, activo }: {
 
     /* PC: teclas (N nuevo, E editar, / buscar, Esc cierra la capa de arriba).
        Se escuchan antes que la barra lateral: aquí N es "Nuevo producto" */
-    const estadoTeclas = useRef({ sel, editando, creando, detalle })
-    useLayoutEffect(() => { estadoTeclas.current = { sel, editando, creando, detalle } })
+    const estadoTeclas = useRef({ sel, editando, creando, detalle, ped: verPedidos })
+    useLayoutEffect(() => { estadoTeclas.current = { sel, editando, creando, detalle, ped: verPedidos } })
     useEffect(() => {
         if (!pc || !activo) return
         const tecla = (e: KeyboardEvent) => {
             if (e.metaKey || e.ctrlKey || e.altKey) return
+            // Con Pedidos encima, las teclas son de Pedidos
+            if (estadoTeclas.current.ped) return
             const { sel: abierto, editando: ed, creando: cr, detalle: it } = estadoTeclas.current
             if (e.key === 'Escape') {
                 if (cr) { e.preventDefault(); setCreando(false) }
@@ -630,7 +648,8 @@ function Pantalla({ datos, storeId, mutar, pc, activo }: {
                     </button>
                 </div>
                 {aviso1 && (
-                    <div className={cx(s.ordb, s.ordbPC)}>
+                    <div className={cx(s.ordb, s.ordbPC)} role="button" tabIndex={0} onClick={abrirPedidos}
+                        onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); abrirPedidos() } }}>
                         {aviso1}
                         <span className={s.verPedidos}>Ver pedidos<IcoDerecha size={18} /></span>
                     </div>
@@ -651,6 +670,7 @@ function Pantalla({ datos, storeId, mutar, pc, activo }: {
 
             <CrearPC abierto={creando} veces={vecesCrear} storeId={storeId} categorias={tienda.categorias} items={items}
                 buscar={buscar} alCerrar={cerrarCrear} alCreado={creado} alCategoria={recargarCategorias} avisar={avisar} />
+            <Pedidos storeId={storeId} abierto={verPedidos} alCerrar={cerrarPedidos} items={items} alCambiar={recargar} avisar={avisar} />
             {toast}
         </>
     )
@@ -687,10 +707,10 @@ function Pantalla({ datos, storeId, mutar, pc, activo }: {
 
                 <div className={cx(s.sc, s.lista)}>
                     {aviso1 && (
-                        <div className={s.ordb}>
+                        <button className={cx(s.ordb, s.pr)} onClick={abrirPedidos}>
                             {aviso1}
                             <span style={{ color: 'var(--c-t50)', display: 'flex' }}><IcoDerecha size={18} /></span>
-                        </div>
+                        </button>
                     )}
                     <div ref={gridRef} className={s.grid}>
                         <Rejilla filas={filas} infos={infos} nuevo={nuevo} entrada={entrada} alAbrir={abrir} />
@@ -712,6 +732,7 @@ function Pantalla({ datos, storeId, mutar, pc, activo }: {
 
             <Crear abierto={creando} veces={vecesCrear} fondoRef={baseRef} storeId={storeId} categorias={tienda.categorias} items={items}
                 buscar={buscar} alCerrar={cerrarCrear} alCreado={creado} alCategoria={recargarCategorias} avisar={avisar} />
+            <Pedidos storeId={storeId} abierto={verPedidos} alCerrar={cerrarPedidos} items={items} alCambiar={recargar} avisar={avisar} />
 
             {toast}
         </>

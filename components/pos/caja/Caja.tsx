@@ -7,6 +7,7 @@ import { useCaja } from '@/components/isla/CajaContext'
 import { useIsMobile } from '@/lib/hooks/useIsMobile'
 import { useCobro, vibrar } from '@/lib/pos/useCobro'
 import { empezarVendidoEnCaja } from '@/lib/pos/comprobante'
+import { pedidoEnCaja } from '@/lib/pedidos/datos'
 import { useListaProductos, type Entrada } from '@/lib/pos/useListaProductos'
 import { Avisos, Capa, alQuitarseGota, avisar, raizPos, retrasoCascada, retrasoEntradaCaja, useMontado } from '@/components/pos/ui'
 import s from '@/components/pos/ui/pos.module.css'
@@ -53,6 +54,18 @@ export function Caja() {
     const { venta, nuevaVenta, enviando, limpiarError, boton, accionar } = cobro
     // Cada vez que se abre la caja, lo vendido para Inicio empieza en cero
     useEffect(() => { empezarVendidoEnCaja() }, [])
+
+    // Un pedido de la tienda llega con su carrito (y su cliente, si lo guardó)
+    const [pedido] = useState(() => (typeof window === 'undefined' ? null : pedidoEnCaja()))
+    useEffect(() => { if (pedido) avisar(`Pedido #${pedido.codigo} listo para cobrar`) }, [pedido])
+    const buscoCliente = useRef(false)
+    useEffect(() => {
+        if (!pedido?.clienteId || payment.selectedCustomer || data.customersLoading) return
+        const c = data.customers.find(x => x.id === pedido.clienteId)
+        if (c) { payment.setSelectedCustomer(c); return }
+        // Recién creado: la lista de la caja todavía no lo trae
+        if (!buscoCliente.current) { buscoCliente.current = true; data.refreshCustomers() }
+    }, [pedido, payment, data])
     // Se deshizo: los productos vuelven a la venta, sin el pago encima
     if (!venta && mostrarVenta) {
         setMostrarVenta(false)
