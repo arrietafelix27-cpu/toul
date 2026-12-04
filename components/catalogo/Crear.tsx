@@ -1,6 +1,6 @@
 'use client'
 
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type KeyboardEvent, type RefObject } from 'react'
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from 'react'
 import { RESORTES, caucho, proyectar, quieto } from '@/lib/motion/resorte'
 import { mover } from '@/lib/motion/movil'
 import { useArrastre, useCapa, useMovil } from '@/lib/motion/hooks'
@@ -8,12 +8,13 @@ import s from './catalogo.module.css'
 import { IcoCerrar, IcoCheck, IcoDerecha, IcoIzquierda, IcoLupa } from '@/components/pos/ui/Iconos'
 import { explainError } from '@/lib/errors'
 import {
-    crearCategoria, crearCombo, crearConPresentaciones, crearSimple, subirFoto,
+    crearCategoria, crearCombo, crearConPresentaciones, crearSimple, subirFoto, MAX_FOTOS,
     type Categoria, type Item, type ItemCombo, type NuevoBase,
 } from '@/lib/catalogo/datos'
 import { campoPlata, digitos, miles, plata, puedesArmar, type Busqueda } from '@/lib/catalogo/formato'
 import { FilasElegir, notaCombo, type Avisar } from './Editar'
-import { Arte, Figura, IcoCamara, cx, fondoDe, fondoTono } from './Tarjeta'
+import { Arte, Figura, cx, fondoDe, fondoTono } from './Tarjeta'
+import { FotosEditor, hacerPrincipal, type FotoEd } from './Fotos'
 
 /* ══════════════════════════════════════════════════════════════
    Crear: hoja de 3 pasos.
@@ -129,7 +130,7 @@ function Pasos({ storeId, categorias, items, buscar, alCerrar, alCreado, alCateg
     const [paso, setPaso] = useState(0)
     const [tipo, setTipo] = useState(0)
     const [nombre, setNombre] = useState('')
-    const [foto, setFoto] = useState<File | null>(null)
+    const [fotos, setFotos] = useState<{ clave: string; archivo: File; vista: string }[]>([])
     const [categoriaId, setCategoriaId] = useState<string | null>(null)
     const [propias, setPropias] = useState<Categoria[]>([])
     const [nuevaCat, setNuevaCat] = useState<string | null>(null)
@@ -153,12 +154,28 @@ function Pasos({ storeId, categorias, items, buscar, alCerrar, alCreado, alCateg
     const [descripcion, setDescripcion] = useState('')
     const [referencia, setReferencia] = useState('')
     const [creando, setCreando] = useState(false)
-    const archivo = useRef<HTMLInputElement>(null)
     const pantalla = useRef<HTMLDivElement>(null)
 
-    // Vista previa de la foto (se sube al crear: cerrar la hoja no deja fotos sueltas)
-    const vistaFoto = useMemo(() => (foto ? URL.createObjectURL(foto) : null), [foto])
-    useEffect(() => () => { if (vistaFoto) URL.revokeObjectURL(vistaFoto) }, [vistaFoto])
+    // Vistas previas de las fotos (se suben al crear: cerrar la hoja no deja fotos sueltas)
+    const fotosRef = useRef(fotos)
+    useEffect(() => { fotosRef.current = fotos })
+    useEffect(() => () => fotosRef.current.forEach(f => URL.revokeObjectURL(f.vista)), [])
+    const vistaFoto = fotos[0]?.vista ?? null
+    const fotosEd = useMemo<FotoEd[]>(() => fotos.map(f => ({ clave: f.clave, foto: null, vista: f.vista })), [fotos])
+    const elegirFoto = useCallback((archivo: File, posicion: number | null) => {
+        const nueva = { clave: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, archivo, vista: URL.createObjectURL(archivo) }
+        const vieja = posicion === null ? null : fotosRef.current[posicion]
+        if (vieja) URL.revokeObjectURL(vieja.vista)
+        setFotos(l => (posicion === null
+            ? (l.length >= MAX_FOTOS ? l : [...l, nueva])
+            : l.map((f, i) => (i === posicion ? nueva : f))))
+    }, [])
+    const principalFoto = useCallback((i: number) => setFotos(l => hacerPrincipal(l, i)), [])
+    const quitarFoto = useCallback((i: number) => {
+        const f = fotosRef.current[i]
+        if (f) URL.revokeObjectURL(f.vista)
+        setFotos(l => l.filter((_, j) => j !== i))
+    }, [])
 
     const todasCategorias = useMemo(() => {
         const vistos = new Set(categorias.map(c => c.id))
@@ -230,8 +247,8 @@ function Pasos({ storeId, categorias, items, buscar, alCerrar, alCreado, alCateg
         if (creando) return
         setCreando(true)
         try {
-            const imagen = foto ? await subirFoto(storeId, foto) : null
-            const base: NuevoBase = { nombre, categoriaId, imagen, publico, descripcion, referencia }
+            const subidas = await Promise.all(fotos.map(f => subirFoto(storeId, f.archivo)))
+            const base: NuevoBase = { nombre, categoriaId, fotos: subidas, publico, descripcion, referencia }
             let clave: string
             if (tipo === 0) clave = `p:${await crearSimple(storeId, base, precio, costo, unidades)}`
             else if (tipo === 1) clave = `p:${await crearConPresentaciones(base, atributo ?? 'Presentación',
@@ -244,13 +261,6 @@ function Pasos({ storeId, categorias, items, buscar, alCerrar, alCreado, alCateg
         } catch (err) {
             avisar(explainError(err, 'No se pudo crear. Revisa el nombre y el precio.'), 'aviso')
         } finally { setCreando(false) }
-    }
-
-    const elegirFoto = () => archivo.current?.click()
-    const alElegirFoto = (e: ChangeEvent<HTMLInputElement>) => {
-        const f = e.target.files?.[0]
-        e.target.value = ''
-        if (f) setFoto(f)
     }
 
     const forma = TIPOS[tipo].forma
@@ -287,16 +297,9 @@ function Pasos({ storeId, categorias, items, buscar, alCerrar, alCreado, alCateg
                 <div inert={paso !== 1}>
                     <div ref={pantalla} className={cx(s.sc, s.pasoScroll)}>
                         <div className={s.tituloPaso} style={{ marginTop: 4 }}>{TIPOS[tipo].nombre}</div>
-                        <button className={cx(s.fotoUna, s.pr)} onClick={elegirFoto} style={{ marginTop: 16 }}>
-                            {vistaFoto
-                                ? <>
-                                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                                    <img className={cx(s.foto, s.pop)} src={vistaFoto} alt="" />
-                                    <span className={s.fotoEtiqueta}>Cambiar foto</span>
-                                </>
-                                : <><IcoCamara size={26} />Agregar foto</>}
-                        </button>
-                        <input ref={archivo} className={s.oculto} type="file" accept="image/*" onChange={alElegirFoto} />
+                        <div style={{ marginTop: 16 }}>
+                            <FotosEditor fotos={fotosEd} alElegir={elegirFoto} alPrincipal={principalFoto} alQuitar={quitarFoto} />
+                        </div>
                         <div className={s.grp} style={{ marginTop: 12 }}>
                             <div className={s.gr}>
                                 <input className={s.gin} aria-label="Nombre" placeholder="Nombre" value={nombre} onChange={e => setNombre(e.target.value)} />

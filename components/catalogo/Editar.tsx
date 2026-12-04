@@ -1,13 +1,14 @@
 'use client'
 
-import { useEffect, useMemo, useRef, useState, type ChangeEvent, type RefObject } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import s from './catalogo.module.css'
 import { IcoCheck, IcoIzquierda, IcoLupa, IcoMas, IcoMenos } from '@/components/pos/ui/Iconos'
 import { explainError } from '@/lib/errors'
-import { subirFoto, type Categoria, type Edicion, type Item, type ItemCombo } from '@/lib/catalogo/datos'
+import { MAX_FOTOS, subirFoto, type Categoria, type Edicion, type Item, type ItemCombo } from '@/lib/catalogo/datos'
 import { campoPlata, digitos, plata, porSeparado, type Busqueda } from '@/lib/catalogo/formato'
 import { costoDeProducto } from '@/lib/inventory/calculos'
-import { Arte, IcoCamara, IcoOjo, IcoOjoTachado, cx, fondoDe } from './Tarjeta'
+import { Arte, IcoOjo, IcoOjoTachado, cx, fondoDe } from './Tarjeta'
+import { FotosEditor, hacerPrincipal, type FotoEd } from './Fotos'
 
 /* ══════════════════════════════════════════════════════════════
    Editar: entra por la derecha encima del detalle (el resorte y el
@@ -124,7 +125,7 @@ function Formulario({ item, categorias, items, buscar, storeId, alCerrar, alGuar
         categoriaId: item.categoriaId,
         descripcion: item.descripcion,
         referencia: item.referencia,
-        imagen: item.imagen,
+        fotos: item.fotos.map(f => ({ ...f })),
         variantes: item.variantes ? item.variantes.map(v => ({ id: v.id, nombre: v.nombre, precio: v.precio, publica: v.publica })) : null,
         partes: item.combo ? item.combo.map(p => ({ ...p })) : null,
     }))
@@ -134,11 +135,13 @@ function Formulario({ item, categorias, items, buscar, storeId, alCerrar, alGuar
     const [preguntar, setPreguntar] = useState<'si' | 'saliendo' | null>(null)
     const [ocupado, setOcupado] = useState(false)
     const [hecho, setHecho] = useState(false)
-    const [vistaLocal, setVistaLocal] = useState<string | null>(null)
-    const archivo = useRef<HTMLInputElement>(null)
+    // Mientras sube, se ve la foto elegida (no se espera al servidor) y se sigue viendo la local después
+    const [subiendo, setSubiendo] = useState<{ posicion: number | null; vista: string } | null>(null)
+    const [vistas, setVistas] = useState<Record<string, string>>({})
+    const vistasRef = useRef(vistas)
+    useEffect(() => { vistasRef.current = vistas })
     const reloj = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
-    useEffect(() => () => { clearTimeout(reloj.current) }, [])
-    useEffect(() => () => { if (vistaLocal) URL.revokeObjectURL(vistaLocal) }, [vistaLocal])
+    useEffect(() => () => { clearTimeout(reloj.current); Object.values(vistasRef.current).forEach(v => URL.revokeObjectURL(v)) }, [])
 
     const cambiar = (o: Partial<Edicion>) => { setEd(e => ({ ...e, ...o })); setSucio(true) }
     const cambiarVariante = (i: number, o: Partial<NonNullable<Edicion['variantes']>[number]>) =>
@@ -147,26 +150,32 @@ function Formulario({ item, categorias, items, buscar, storeId, alCerrar, alGuar
     const nota = ed.partes ? notaCombo(ed.partes, ed.precio, buscar) : null
     // El mismo "Te cuesta" del detalle de Inventario (con presentaciones, el promedio de lo guardado)
     const costoTexto = plata(costoDeProducto(item.variantes ?? [], item.cpp))
-    const elegirFoto = () => archivo.current?.click()
-    // Mientras sube, se ve la foto elegida (no se espera al servidor)
-    const vistaItem = useMemo(() => ({ ...item, imagen: vistaLocal ?? ed.imagen }), [item, ed.imagen, vistaLocal])
+    const fotosEd = useMemo<FotoEd[]>(() => {
+        const lista: FotoEd[] = ed.fotos.map(f => ({ clave: f.url, foto: f, vista: vistas[f.url] ?? null }))
+        if (!subiendo) return lista
+        if (subiendo.posicion === null) return [...lista, { clave: 'subiendo', foto: null, vista: subiendo.vista }]
+        return lista.map((f, i) => (i === subiendo.posicion ? { ...f, vista: subiendo.vista } : f))
+    }, [ed.fotos, vistas, subiendo])
 
     const puedeGuardar = sucio && !ocupado && ed.nombre.trim().length > 0
         && (item.tipo !== 'combo' || ((ed.partes?.length ?? 0) >= 2 && ed.precio > 0))
 
-    async function subir(e: ChangeEvent<HTMLInputElement>) {
-        const file = e.target.files?.[0]
-        e.target.value = ''
-        if (!file) return
-        setVistaLocal(URL.createObjectURL(file))
+    const subir = useCallback(async (file: File, posicion: number | null) => {
+        const vista = URL.createObjectURL(file)
+        setSubiendo({ posicion, vista })
         setOcupado(true)
         try {
-            cambiar({ imagen: await subirFoto(storeId, file) })
+            const foto = await subirFoto(storeId, file)
+            setVistas(v => ({ ...v, [foto.url]: vista }))
+            setEd(e => ({ ...e, fotos: posicion === null ? [...e.fotos, foto].slice(0, MAX_FOTOS) : e.fotos.map((f, i) => (i === posicion ? foto : f)) }))
+            setSucio(true)
         } catch (err) {
-            setVistaLocal(null)
+            URL.revokeObjectURL(vista)
             avisar(explainError(err, 'No se pudo subir la foto.'), 'aviso')
-        } finally { setOcupado(false) }
-    }
+        } finally { setSubiendo(null); setOcupado(false) }
+    }, [storeId, avisar])
+    const principalFoto = useCallback((i: number) => { setEd(e => ({ ...e, fotos: hacerPrincipal(e.fotos, i) })); setSucio(true) }, [])
+    const quitarFoto = useCallback((i: number) => { setEd(e => ({ ...e, fotos: e.fotos.filter((_, j) => j !== i) })); setSucio(true) }, [])
 
     /* El botón confirma con un check y la pantalla vuelve al detalle con el
        cambio puesto; el servidor guarda detrás y, si falla, se deshace con aviso */
@@ -199,17 +208,7 @@ function Formulario({ item, categorias, items, buscar, storeId, alCerrar, alGuar
             </div>
 
             <div className={cx(s.sc, s.edScroll)}>
-                <button className={cx(s.fotoUna, s.pr)} onClick={elegirFoto} disabled={ocupado}>
-                    {vistaItem.imagen
-                        ? <>
-                            <span key={vistaItem.imagen} className={cx(s.foto, vistaLocal && s.pop)} style={{ display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                                <Arte item={vistaItem} ancho={64} tam="mini" />
-                            </span>
-                            <span className={s.fotoEtiqueta}>Cambiar foto</span>
-                        </>
-                        : <><IcoCamara size={26} />Agregar foto</>}
-                </button>
-                <input ref={archivo} className={s.oculto} type="file" accept="image/*" onChange={subir} />
+                <FotosEditor fotos={fotosEd} ocupado={ocupado} alElegir={subir} alPrincipal={principalFoto} alQuitar={quitarFoto} />
 
                 <div className={s.grp} style={{ marginTop: 12 }}>
                     <div className={s.gr}>

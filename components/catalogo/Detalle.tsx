@@ -10,7 +10,8 @@ import {
     seAcabaPrimero, tonoDe, unidadesTexto, type Busqueda,
 } from '@/lib/catalogo/formato'
 import { plataEnProducto, stockDeProducto } from '@/lib/inventory/calculos'
-import { Arte, ArteHero, cx, fondoDe, fondoHero, fondoMini } from './Tarjeta'
+import { Arte, cx, fondoDe, fondoHero, fondoMini } from './Tarjeta'
+import { GaleriaHero } from './Fotos'
 
 /* ══════════════════════════════════════════════════════════════
    El detalle (rediseño v2, SPEC §11): hero de 300 px que se funde
@@ -133,7 +134,7 @@ function Contenido({ item, ventas, buscar, categorias, heroRef, scrollRef, alVol
         <>
             <div ref={scrollRef} className={cx(s.sc, s.detScroll)} data-abajo={!vivo}>
                 <div ref={heroRef} className={s.hero} style={{ background: item.imagen ? 'var(--toul-bg)' : fondoHero(tono) }}>
-                    <ArteHero item={item} />
+                    <GaleriaHero key={item.clave} item={item} />
                     <span className={s.heroSombra} aria-hidden="true" />
                 </div>
                 <div className={s.cuerpo}>

@@ -39,13 +39,21 @@ export interface ItemCombo {
     cantidad: number
 }
 
+/** Una foto: la grande (detalle, máx. 1200 px) y su miniatura (cuadrículas, ~400 px).
+    Las fotos de antes no tienen miniatura (mini = null) */
+export interface Foto { url: string; mini: string | null }
+export const MAX_FOTOS = 3
+
 export interface Item {
     /** p:<id> o c:<id> */
     clave: string
     id: string
     tipo: 'simple' | 'variantes' | 'combo'
     nombre: string
+    /** La foto 1 (la principal): la que usan tarjetas, POS y tienda */
     imagen: string | null
+    /** Hasta 3, en orden; la 1 es la principal */
+    fotos: Foto[]
     categoriaId: string | null
     activo: boolean
     publico: boolean
@@ -121,12 +129,12 @@ export function letrasSemana(ahora = new Date()): string[] {
 
 type FilaVariante = { id: string; name: string; sale_price: number; cpp: number; cost_price: number; stock: number; is_active: boolean; is_public: boolean | null }
 type FilaProducto = {
-    id: string; name: string; sale_price: number; cpp: number; cost_price: number; stock: number; image_url: string | null
+    id: string; name: string; sale_price: number; cpp: number; cost_price: number; stock: number; image_url: string | null; photos: unknown
     category_id: string | null; is_active: boolean; is_public: boolean; description: string | null; reference: string | null; created_at: string
     variantes: FilaVariante[] | null
 }
 type FilaCombo = {
-    id: string; name: string; sale_price: number; image_url: string | null; category_id: string | null; is_active: boolean; is_public: boolean
+    id: string; name: string; sale_price: number; image_url: string | null; photos: unknown; category_id: string | null; is_active: boolean; is_public: boolean
     description: string | null; reference: string | null; created_at: string
     combo_items: { product_id: string | null; variant_id: string | null; quantity: number }[] | null
 }
@@ -148,16 +156,29 @@ async function ventasDeLaVentana(storeId: string, desde: Date): Promise<FilaVent
     }
 }
 
+/** La lista guardada; si está vacía, la foto de siempre es la foto 1 (las de antes no se tocan) */
+export function fotosDe(photos: unknown, imageUrl: string | null): Foto[] {
+    const lista = Array.isArray(photos)
+        ? photos.flatMap(f => (f && typeof f === 'object' && typeof (f as Foto).url === 'string'
+            ? [{ url: (f as Foto).url, mini: typeof (f as Foto).mini === 'string' ? (f as Foto).mini : null }] : []))
+        : []
+    if (lista.length) return lista.slice(0, MAX_FOTOS)
+    return imageUrl ? [{ url: imageUrl, mini: null }] : []
+}
+
+const mismasFotos = (a: Foto[], b: Foto[]) =>
+    a.length === b.length && a.every((f, i) => f.url === b[i].url && f.mini === b[i].mini)
+
 async function cargar(storeId: string): Promise<DatosCatalogo> {
     const desde = inicioVentana()
     const hace3Dias = new Date(Date.now() - 3 * 86400000).toISOString()
 
     const [productosR, combosR, tiendaR, estadosR, ventasFilas] = await Promise.all([
         supabase.from('products')
-            .select('id, name, sale_price, cpp, cost_price, stock, image_url, category_id, is_active, is_public, description, reference, created_at, variantes:product_variants(id, name, sale_price, cpp, cost_price, stock, is_active, is_public)')
+            .select('id, name, sale_price, cpp, cost_price, stock, image_url, photos, category_id, is_active, is_public, description, reference, created_at, variantes:product_variants(id, name, sale_price, cpp, cost_price, stock, is_active, is_public)')
             .eq('store_id', storeId),
         supabase.from('combos')
-            .select('id, name, sale_price, image_url, category_id, is_active, is_public, description, reference, created_at, combo_items(product_id, variant_id, quantity)')
+            .select('id, name, sale_price, image_url, photos, category_id, is_active, is_public, description, reference, created_at, combo_items(product_id, variant_id, quantity)')
             .eq('store_id', storeId),
         supabase.from('stores')
             .select('id, name, logo_url, catalog_public, product_categories(id, name, sort_order), pedidos(id, cliente_nombre, created_at)')
@@ -193,7 +214,7 @@ async function cargar(storeId: string): Promise<DatosCatalogo> {
         for (const v of p.variantes ?? []) productoDeVariante.set(v.id, p.id)
         items.push({
             clave: `p:${p.id}`, id: p.id, tipo: variantes.length ? 'variantes' : 'simple',
-            nombre: p.name, imagen: p.image_url, categoriaId: p.category_id,
+            nombre: p.name, imagen: p.image_url, fotos: fotosDe(p.photos, p.image_url), categoriaId: p.category_id,
             activo: p.is_active, publico: p.is_public, descripcion: p.description ?? '', referencia: p.reference ?? '',
             creado: p.created_at, precio: n(p.sale_price), costo: n(p.cpp) || n(p.cost_price), stock: n(p.stock),
             cpp: n(p.cpp), estado: estadoDe.get(p.id) ?? null,
@@ -203,7 +224,7 @@ async function cargar(storeId: string): Promise<DatosCatalogo> {
 
     for (const c of (combosR.data ?? []) as unknown as FilaCombo[]) {
         items.push({
-            clave: `c:${c.id}`, id: c.id, tipo: 'combo', nombre: c.name, imagen: c.image_url, categoriaId: c.category_id,
+            clave: `c:${c.id}`, id: c.id, tipo: 'combo', nombre: c.name, imagen: c.image_url, fotos: fotosDe(c.photos, c.image_url), categoriaId: c.category_id,
             activo: c.is_active, publico: c.is_public, descripcion: c.description ?? '', referencia: c.reference ?? '',
             creado: c.created_at, precio: n(c.sale_price), costo: 0, stock: 0, cpp: 0, estado: null,
             combo: (c.combo_items ?? []).map(ci => ({
@@ -301,7 +322,7 @@ export function useCatalogo(storeId: string | null, activo: boolean, copia: Dato
 /** Lo que se ve apenas se toca Guardar (el servidor confirma detrás) */
 export function aplicarEdicion(d: DatosCatalogo, item: Item, e: Edicion): DatosCatalogo {
     const nuevo: Item = {
-        ...item, nombre: e.nombre.trim(), categoriaId: e.categoriaId, imagen: e.imagen,
+        ...item, nombre: e.nombre.trim(), categoriaId: e.categoriaId, imagen: e.fotos[0]?.url ?? null, fotos: e.fotos,
         descripcion: e.descripcion.trim(), referencia: e.referencia.trim(),
     }
     if (item.tipo !== 'variantes') nuevo.precio = Math.round(e.precio)
@@ -328,33 +349,71 @@ export function aplicarEnTienda(d: DatosCatalogo, item: Item, publico: boolean):
    explica con explainError.
    ══════════════════════════════════════════════════════════════ */
 
-async function comprimir(file: File, maxAncho = 1200): Promise<File> {
-    return new Promise(resolve => {
-        const img = new Image()
-        const url = URL.createObjectURL(file)
-        img.onload = () => {
-            const canvas = document.createElement('canvas')
-            const ratio = Math.min(1, maxAncho / img.width)
-            canvas.width = img.width * ratio
-            canvas.height = img.height * ratio
-            canvas.getContext('2d')!.drawImage(img, 0, 0, canvas.width, canvas.height)
-            canvas.toBlob(blob => {
-                URL.revokeObjectURL(url)
-                resolve(blob ? new File([blob], file.name.replace(/\.[^.]+$/, '.jpg'), { type: 'image/jpeg' }) : file)
-            }, 'image/jpeg', 0.82)
-        }
-        img.onerror = () => { URL.revokeObjectURL(url); resolve(file) }
-        img.src = url
-    })
+/* Fotos: se achican en el celular antes de subirlas. Grande (lado largo
+   máx. 1200 px) para el detalle y miniatura (lado corto ~400 px) para las
+   cuadrículas; WebP si el navegador sabe hacerlo, si no JPEG; cada una
+   intenta quedar por debajo de ~200 KB bajando la calidad. */
+
+const LADO_GRANDE = 1200
+const LADO_MINI = 400
+const PESO_MAX = 200 * 1024
+
+async function abrirImagen(file: File): Promise<{ fuente: CanvasImageSource; w: number; h: number; cerrar: () => void }> {
+    if (typeof createImageBitmap === 'function') {
+        try {
+            // Respeta la orientación de la foto del celular
+            const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' })
+            return { fuente: bmp, w: bmp.width, h: bmp.height, cerrar: () => bmp.close() }
+        } catch { /* sigue con <img> */ }
+    }
+    const url = URL.createObjectURL(file)
+    const img = new Image()
+    img.src = url
+    try { await img.decode() } catch { URL.revokeObjectURL(url); throw new Error('No se pudo leer la foto.') }
+    return { fuente: img, w: img.naturalWidth, h: img.naturalHeight, cerrar: () => URL.revokeObjectURL(url) }
 }
 
-/** Sube la foto al mismo lugar de siempre y devuelve su dirección pública */
-export async function subirFoto(storeId: string, file: File): Promise<string> {
-    const lista = await comprimir(file)
-    const path = `${storeId}/${Date.now()}.jpg`
-    const { error } = await supabase.storage.from('product-images').upload(path, lista, { upsert: false, contentType: 'image/jpeg' })
+const aBlob = (canvas: HTMLCanvasElement, tipo: string, calidad: number) =>
+    new Promise<Blob | null>(r => canvas.toBlob(r, tipo, calidad))
+
+async function codificar(fuente: CanvasImageSource, w: number, h: number): Promise<Blob> {
+    const canvas = document.createElement('canvas')
+    canvas.width = Math.max(1, Math.round(w))
+    canvas.height = Math.max(1, Math.round(h))
+    const ctx = canvas.getContext('2d')!
+    ctx.imageSmoothingQuality = 'high'
+    ctx.drawImage(fuente, 0, 0, canvas.width, canvas.height)
+    let ultimo: Blob | null = null
+    for (const q of [0.82, 0.74, 0.66, 0.58, 0.5]) {
+        let b = await aBlob(canvas, 'image/webp', q)
+        // Safari viejo devuelve PNG cuando no sabe hacer WebP
+        if (!b || b.type !== 'image/webp') b = await aBlob(canvas, 'image/jpeg', q)
+        if (!b) break
+        ultimo = b
+        if (b.size <= PESO_MAX) break
+    }
+    if (!ultimo) throw new Error('No se pudo preparar la foto.')
+    return ultimo
+}
+
+async function subirBlob(path: string, blob: Blob): Promise<string> {
+    const { error } = await supabase.storage.from('product-images').upload(path, blob, { upsert: false, contentType: blob.type })
     if (error) throw error
     return supabase.storage.from('product-images').getPublicUrl(path).data.publicUrl
+}
+
+/** Achica y sube una foto (grande + miniatura) a la carpeta de la tienda */
+export async function subirFoto(storeId: string, file: File): Promise<Foto> {
+    const { fuente, w, h, cerrar } = await abrirImagen(file)
+    try {
+        const kG = Math.min(1, LADO_GRANDE / Math.max(w, h))
+        const kM = Math.min(1, LADO_MINI / Math.min(w, h), (LADO_MINI * 2) / Math.max(w, h))
+        const [grande, mini] = await Promise.all([codificar(fuente, w * kG, h * kG), codificar(fuente, w * kM, h * kM)])
+        const base = `${storeId}/${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
+        const ext = (b: Blob) => (b.type === 'image/webp' ? 'webp' : 'jpg')
+        const [url, urlMini] = await Promise.all([subirBlob(`${base}.${ext(grande)}`, grande), subirBlob(`${base}-mini.${ext(mini)}`, mini)])
+        return { url, mini: urlMini }
+    } finally { cerrar() }
 }
 
 export async function crearCategoria(storeId: string, nombre: string): Promise<Categoria> {
@@ -367,7 +426,7 @@ export async function crearCategoria(storeId: string, nombre: string): Promise<C
 export interface NuevoBase {
     nombre: string
     categoriaId: string | null
-    imagen: string | null
+    fotos: Foto[]
     publico: boolean
     descripcion: string
     referencia: string
@@ -378,7 +437,7 @@ export async function crearSimple(storeId: string, base: NuevoBase, precio: numb
     const { data, error } = await supabase.from('products').insert({
         store_id: storeId, name: base.nombre.trim(), category_id: base.categoriaId,
         sale_price: Math.round(precio), cost_price: Math.round(costo), cpp: Math.round(costo), stock: 0,
-        image_url: base.imagen, is_active: true, is_public: base.publico,
+        image_url: base.fotos[0]?.url ?? null, photos: base.fotos, is_active: true, is_public: base.publico,
         description: base.descripcion.trim() || null, reference: base.referencia.trim() || null,
     }).select('id').single()
     if (error) throw error
@@ -396,14 +455,17 @@ export async function crearSimple(storeId: string, base: NuevoBase, precio: numb
 export async function crearConPresentaciones(base: NuevoBase, atributo: string, presentaciones: { nombre: string; precio: number; unidades: number; costo: number }[]): Promise<string> {
     const { data, error } = await supabase.rpc('toul_create_variant_product', {
         payload: {
-            name: base.nombre.trim(), categoryId: base.categoriaId, imageUrl: base.imagen,
+            name: base.nombre.trim(), categoryId: base.categoriaId, imageUrl: base.fotos[0]?.url ?? null,
             description: base.descripcion.trim(), reference: base.referencia.trim(), isPublic: base.publico,
             attributes: [atributo],
             variants: presentaciones.map(p => ({ name: p.nombre, price: Math.round(p.precio), cost: Math.max(0, Math.round(p.costo)), stock: Math.max(0, Math.round(p.unidades)) })),
         },
     })
     if (error) throw error
-    return (data as { productId: string }).productId
+    const id = (data as { productId: string }).productId
+    // Las fotos 2 y 3 (la 1 ya va como imageUrl): si esto falla, el producto queda con su foto principal
+    if (base.fotos.length > 1) await supabase.from('products').update({ photos: base.fotos }).eq('id', id)
+    return id
 }
 
 const partesPayload = (partes: ItemCombo[]) =>
@@ -411,14 +473,15 @@ const partesPayload = (partes: ItemCombo[]) =>
 
 export async function crearCombo(storeId: string, base: NuevoBase, precio: number, partes: ItemCombo[]): Promise<string> {
     const { data, error } = await supabase.from('combos').insert({
-        store_id: storeId, name: base.nombre.trim(), sale_price: Math.round(precio), image_url: base.imagen,
+        store_id: storeId, name: base.nombre.trim(), sale_price: Math.round(precio),
+        image_url: base.fotos[0]?.url ?? null, photos: base.fotos,
         category_id: base.categoriaId, is_active: true, is_public: base.publico,
     }).select('id').single()
     if (error) throw error
     const { error: e2 } = await supabase.rpc('toul_guardar_combo', {
         payload: {
             comboId: data.id, name: base.nombre.trim(), categoryId: base.categoriaId, price: Math.round(precio),
-            imageUrl: base.imagen, description: base.descripcion.trim(), reference: base.referencia.trim(),
+            imageUrl: base.fotos[0]?.url ?? null, description: base.descripcion.trim(), reference: base.referencia.trim(),
             isPublic: base.publico, items: partesPayload(partes),
         },
     })
@@ -436,17 +499,23 @@ export interface Edicion {
     categoriaId: string | null
     descripcion: string
     referencia: string
-    imagen: string | null
+    fotos: Foto[]
     variantes: { id: string | null; nombre: string; precio: number; publica: boolean }[] | null
     partes: ItemCombo[] | null
 }
 
 export async function guardarEdicion(storeId: string, item: Item, e: Edicion): Promise<void> {
+    const fotosCambiaron = !mismasFotos(item.fotos, e.fotos)
     if (item.tipo === 'combo') {
+        // Primero la lista: la base deja image_url = foto 1 y la función de abajo ya no la cambia
+        if (fotosCambiaron) {
+            const { error: ef } = await supabase.from('combos').update({ photos: e.fotos, image_url: e.fotos[0]?.url ?? null }).eq('id', item.id)
+            if (ef) throw ef
+        }
         const { error } = await supabase.rpc('toul_guardar_combo', {
             payload: {
                 comboId: item.id, name: e.nombre.trim(), categoryId: e.categoriaId, price: Math.round(e.precio),
-                imageUrl: e.imagen, description: e.descripcion.trim(), reference: e.referencia.trim(),
+                imageUrl: e.fotos[0]?.url ?? null, description: e.descripcion.trim(), reference: e.referencia.trim(),
                 isPublic: item.publico, items: partesPayload(e.partes ?? []),
             },
         })
@@ -455,9 +524,10 @@ export async function guardarEdicion(storeId: string, item: Item, e: Edicion): P
     }
 
     const cambios: Record<string, unknown> = {
-        name: e.nombre.trim(), category_id: e.categoriaId, image_url: e.imagen,
+        name: e.nombre.trim(), category_id: e.categoriaId,
         description: e.descripcion.trim() || null, reference: e.referencia.trim() || null,
     }
+    if (fotosCambiaron) { cambios.photos = e.fotos; cambios.image_url = e.fotos[0]?.url ?? null }
     if (item.tipo === 'simple') cambios.sale_price = Math.round(e.precio)
     const { error } = await supabase.from('products').update(cambios).eq('id', item.id)
     if (error) throw error

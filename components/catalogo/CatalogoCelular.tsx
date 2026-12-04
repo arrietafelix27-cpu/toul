@@ -15,7 +15,7 @@ import { ORDENES, infoTarjeta, tonoDe, formaDe, type Busqueda, type InfoTarjeta 
 import { CURVA, DURACION, RESORTES, curvaDe, proyectar, quieto, variablesMovimiento } from '@/lib/motion/resorte'
 import { mover } from '@/lib/motion/movil'
 import { estadoFlip, pintarFlip, useArrastre, useCapa, useMovil, usePresion, type Caja, type EstadoFlip } from '@/lib/motion/hooks'
-import { FIGURA_HERO, Figura, IcoWhatsapp, Tarjeta, cx, fondoHero, precargarHero } from './Tarjeta'
+import { FIGURA_HERO, Figura, IcoWhatsapp, Tarjeta, cx, fondoHero, miniDe, precargarHero } from './Tarjeta'
 import { Detalle } from './Detalle'
 import { Editar } from './Editar'
 import { Crear } from './Crear'
@@ -374,7 +374,9 @@ function Pantalla({ datos, storeId, mutar }: {
     // Al apoyar el dedo: respuesta en el mismo cuadro y la foto grande del detalle se empieza a bajar
     usePresion(`.${s.cat} button, .${s.cat} a`, el => {
         const clave = el.dataset.clave
-        if (clave) precargarHero(porClaveRef.current.get(clave)?.imagen ?? null)
+        if (!clave) return
+        const it = porClaveRef.current.get(clave)
+        if (it) precargarHero(it.imagen, miniDe(it))
     })
 
     /* ── Abrir y cerrar ─────────────────────────────────────── */

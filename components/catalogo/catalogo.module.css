@@ -295,9 +295,22 @@
 .margen { padding: 14px 16px 16px; box-shadow: inset 0 1px var(--c-s7); }
 .grNota { padding: 12px 16px; box-shadow: inset 0 1px var(--c-s7); font-size: 14px; }
 .tituloPaso { font-size: 24px; font-weight: 700; letter-spacing: -.5px; }
-/* Una sola foto por producto: la ficha ocupa todo el ancho */
-.fotoUna { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; width: 100%; height: 156px; padding: 0; border: none; border-radius: 22px; overflow: hidden; background: var(--c-s5); color: var(--c-t60); font-size: 14px; }
-.fotoEtiqueta { position: absolute; left: 10px; bottom: 10px; z-index: 1; padding: 5px 10px; border-radius: 10px; background: var(--c-vidrio-55); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); font-size: 12px; font-weight: 600; color: var(--toul-text); }
+/* Fotos: la principal (2/3) y dos casillas chicas; hasta 3 */
+.fotosGrid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); grid-template-rows: 1fr 1fr; gap: 8px; height: 156px; }
+.fotoMain { position: relative; grid-row: span 2; border: none; border-radius: 22px; overflow: hidden; background: var(--c-s5); color: var(--c-t60); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; font-size: 14px; padding: 0; }
+.fotoSlot { position: relative; border: none; border-radius: 18px; overflow: hidden; background: var(--c-s4); color: var(--c-t30); display: flex; align-items: center; justify-content: center; padding: 0; }
+.principal { position: absolute; left: 10px; bottom: 10px; z-index: 1; padding: 4px 9px; border-radius: 9px; background: var(--c-vidrio-55); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); font-size: 11px; font-weight: 600; color: var(--toul-text); }
+.askFija { position: fixed; z-index: 30; }
+.menuFotos { display: flex; flex-direction: column; gap: 8px; }
+.btn2.btnQuitar { color: var(--toul-error); }
+.btn2.btnSuave { background: transparent; color: var(--c-t60); }
+/* Galería del hero: la pista se mueve con transform; los puntos van en una cápsula de vidrio */
+.galeria { position: absolute; inset: 0; overflow: hidden; touch-action: pan-y; }
+.pista { display: flex; height: 100%; will-change: transform; }
+.diapo { position: relative; flex: 0 0 100%; height: 100%; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+.puntos { position: absolute; left: 50%; bottom: 52px; z-index: 2; transform: translateX(-50%); display: flex; gap: 6px; padding: 6px 8px; border-radius: 99px; background: var(--c-vidrio-55); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); pointer-events: none; }
+.puntos i { width: 6px; height: 6px; border-radius: 3px; background: var(--toul-text); opacity: .4; transform: scale(.85); transition: opacity 220ms var(--c-ease), transform 220ms var(--c-ease); }
+.puntos i[data-on="true"] { opacity: 1; transform: none; }
 /* Segunda línea de una presentación ("Te costó cada una"): baja sin línea divisoria */
 .bajaLinea { display: grid; grid-template-rows: 1fr; animation: bajaLinea 280ms var(--c-ease) backwards; }
 .bajaLinea > div { min-height: 0; overflow: hidden; }
@@ -401,7 +414,7 @@ input[type="file"].oculto { display: none; }
     .det[data-on="true"] .sbar i, .det[data-on="true"] .sbar b, .det[data-on="true"] .bc i { animation: none !important; }
     .det[data-llego="true"] .tapa { animation: fade 200ms ease backwards !important; }
     .toast { animation: fade 200ms ease backwards; }
-    .steps, .prog span i, .tog i, .pr, .card, .chip, .opt, .go, .btn2, .addb, .sb, .eyeb { transition-duration: 1ms !important; }
+    .puntos i, .steps, .prog span i, .tog i, .pr, .card, .chip, .opt, .go, .btn2, .addb, .sb, .eyeb { transition-duration: 1ms !important; }
     .cat [data-pres] { transform: none !important; }
     .depth { animation: none !important; }
 }

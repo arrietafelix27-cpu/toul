@@ -3,7 +3,7 @@
 import { memo, useLayoutEffect, useRef, useState, type CSSProperties, type MouseEvent } from 'react'
 import { getImageProps } from 'next/image'
 import s from './catalogo.module.css'
-import type { Item } from '@/lib/catalogo/datos'
+import type { Foto, Item } from '@/lib/catalogo/datos'
 import { formaDe, tonoDe, type Forma, type InfoTarjeta } from '@/lib/catalogo/formato'
 
 /* ══════════════════════════════════════════════════════════════
@@ -61,7 +61,9 @@ const rotas = new Set<string>()
 export type Tam = 'tarjeta' | 'hero' | 'mini'
 const SIZES: Record<Tam, string> = { tarjeta: '(max-width: 767px) 46vw, 260px', hero: '100vw', mini: '128px' }
 
-export function fotoProps(url: string, tam: Tam) {
+export function fotoProps(url: string, tam: Tam, mini?: string | null) {
+    // Fotos nuevas: ya se subieron achicadas (grande + miniatura), se piden tal cual sin pasar por Vercel
+    if (mini) return { src: tam === 'hero' ? url : mini }
     // Fotos locales (vista previa) o de otro lado: tal cual
     if (!url.startsWith('https://ufrfpxpdbxqdmjuzkhgw.supabase.co/')) return { src: url }
     const { props } = getImageProps({ src: url, alt: '', fill: true, sizes: SIZES[tam] })
@@ -69,23 +71,28 @@ export function fotoProps(url: string, tam: Tam) {
 }
 
 /** Deja lista (descargada y decodificada) la foto grande del detalle */
-export function precargarHero(url: string | null) {
+export function precargarHero(url: string | null, mini?: string | null) {
     if (!url || rotas.has(url) || typeof Image === 'undefined') return
     const img = new Image()
-    const p = fotoProps(url, 'hero')
+    const p = fotoProps(url, 'hero', mini)
     if (p.sizes) img.sizes = p.sizes
     if (p.srcSet) img.srcset = p.srcSet
     img.src = p.src
     img.decode?.().catch(() => {})
 }
 
+type ConFoto = Pick<Item, 'id' | 'tipo' | 'imagen' | 'nombre'> & { fotos?: Foto[] }
+
+/** La miniatura de la foto principal, si la tiene (solo las fotos nuevas) */
+export const miniDe = (item: ConFoto) => (item.fotos?.[0]?.url === item.imagen ? item.fotos?.[0]?.mini ?? null : null)
+
 /** Foto del producto o su figura en tono. Llena el contenedor */
-export function Arte({ item, ancho, tam = 'tarjeta', prioridad = false }: { item: Pick<Item, 'id' | 'tipo' | 'imagen' | 'nombre'>; ancho: number; tam?: Tam; prioridad?: boolean }) {
+export function Arte({ item, ancho, tam = 'tarjeta', prioridad = false }: { item: ConFoto; ancho: number; tam?: Tam; prioridad?: boolean }) {
     const [, repintar] = useState(0)
     if (item.imagen && !rotas.has(item.imagen)) {
         const url = item.imagen
         // eslint-disable-next-line @next/next/no-img-element
-        return <img className={s.foto} {...fotoProps(url, tam)} alt="" loading={prioridad ? 'eager' : 'lazy'} decoding="async"
+        return <img className={s.foto} {...fotoProps(url, tam, miniDe(item))} alt="" loading={prioridad ? 'eager' : 'lazy'} decoding="async"
             fetchPriority={prioridad ? 'high' : undefined} draggable={false}
             onError={() => { rotas.add(url); repintar(n => n + 1) }} />
     }
@@ -99,7 +106,7 @@ export const FIGURA_HERO = 150
  * Foto del detalle: debajo la de la tarjeta (ya está cargada, así no hay
  * hueco), encima la grande, que aparece cuando ya está decodificada.
  */
-export function ArteHero({ item }: { item: Pick<Item, 'id' | 'tipo' | 'imagen' | 'nombre'> }) {
+export function ArteHero({ item }: { item: ConFoto }) {
     const ref = useRef<HTMLImageElement>(null)
     const [lista, setLista] = useState(false)
     useLayoutEffect(() => {
@@ -116,7 +123,7 @@ export function ArteHero({ item }: { item: Pick<Item, 'id' | 'tipo' | 'imagen' |
         <>
             <Arte item={item} ancho={FIGURA_HERO} />
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img ref={ref} className={cx(s.foto, s.fotoHD)} data-lista={lista} {...fotoProps(item.imagen, 'hero')} alt="" decoding="async" draggable={false} />
+            <img ref={ref} className={cx(s.foto, s.fotoHD)} data-lista={lista} {...fotoProps(item.imagen, 'hero', miniDe(item))} alt="" decoding="async" draggable={false} />
         </>
     )
 }
