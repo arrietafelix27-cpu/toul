@@ -179,9 +179,9 @@ function Pantalla({ datos, storeId, mutar, pc, activo }: {
         let pedida = false
         try { pedida = sessionStorage.getItem('toul-abrir-pedidos') === '1' } catch { /* nada */ }
         if (!pedida) return
-        setVerPedidos(true)
+        const abre = setTimeout(() => setVerPedidos(true), 0)
         const t = setTimeout(() => { try { sessionStorage.removeItem('toul-abrir-pedidos') } catch { /* nada */ } }, 1500)
-        return () => clearTimeout(t)
+        return () => { clearTimeout(abre); clearTimeout(t) }
     }, [activo])
     const cerrarPedidos = useCallback(() => setVerPedidos(false), [])
     const [vecesCrear, setVecesCrear] = useState(0)
