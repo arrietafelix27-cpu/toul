@@ -1,18 +1,19 @@
 'use client'
 
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { usePOSFlow } from '@/components/pos/POSFlowProvider'
 import { useCaja } from '@/components/isla/CajaContext'
 import { useIsMobile } from '@/lib/hooks/useIsMobile'
 import { useCobro, vibrar } from '@/lib/pos/useCobro'
 import { empezarVendidoEnCaja } from '@/lib/pos/comprobante'
+import { diferenciaPedido, pedidoEnCaja } from '@/lib/pedidos/datos'
 import { useListaProductos, type Entrada } from '@/lib/pos/useListaProductos'
 import { Avisos, Capa, alQuitarseGota, avisar, raizPos, retrasoCascada, retrasoEntradaCaja, useMontado } from '@/components/pos/ui'
 import s from '@/components/pos/ui/pos.module.css'
 import { CAJA_CSS, Conexion, SalirDeCaja, SinPresencia, useSalirDeCaja } from './piezas'
 import { Productos } from './Productos'
-import { BarraCobro, PanelVenta } from './PanelVenta'
+import { AvisoPedido, BarraCobro, PanelVenta, claveDe } from './PanelVenta'
 import { Presentaciones } from './Presentaciones'
 import { Cobro } from './Cobro'
 import { VentaLista } from './VentaLista'
@@ -53,6 +54,48 @@ export function Caja() {
     const { venta, nuevaVenta, enviando, limpiarError, boton, accionar } = cobro
     // Cada vez que se abre la caja, lo vendido para Inicio empieza en cero
     useEffect(() => { empezarVendidoEnCaja() }, [])
+
+    // Un pedido de la tienda llega con su carrito (y su cliente, si lo guardó)
+    const [pedido, setPedido] = useState(() => (typeof window === 'undefined' ? null : pedidoEnCaja()))
+    useEffect(() => { if (pedido) avisar(`Pedido #${pedido.codigo} listo para cobrar`) }, [pedido])
+    const buscoCliente = useRef(false)
+    useEffect(() => {
+        if (!pedido?.clienteId || payment.selectedCustomer || data.customersLoading) return
+        const c = data.customers.find(x => x.id === pedido.clienteId)
+        if (c) { payment.setSelectedCustomer(c); return }
+        // Recién creado: la lista de la caja todavía no lo trae
+        if (!buscoCliente.current) { buscoCliente.current = true; data.refreshCustomers() }
+    }, [pedido, payment, data])
+    // Lo que el pedido le prometió contra el precio de hoy
+    const precioPedido = useMemo(() => {
+        if (!pedido) return null
+        const hoy: Record<string, { precio: number; cantidad: number }> = {}
+        for (const it of cart.cartItems) hoy[claveDe(it)] = { precio: Math.round(it.unitPrice ?? it.product.sale_price), cantidad: it.quantity }
+        return diferenciaPedido(pedido, hoy)
+    }, [pedido, cart.cartItems])
+    const { setDiscountType, setDiscountValue } = payment
+    const aplicarPrecioPedido = useCallback(() => {
+        if (!precioPedido || precioPedido.diferencia <= 0) return
+        setDiscountType('$')
+        setDiscountValue(String(precioPedido.diferencia))
+    }, [precioPedido, setDiscountType, setDiscountValue])
+    const precioPedidoAplicado = !!precioPedido && precioPedido.diferencia > 0
+        && payment.discountType === '$' && payment.discountAmount === precioPedido.diferencia
+    const avisoPedido = pedido && precioPedido && (
+        <AvisoPedido codigo={pedido.codigo} cambios={precioPedido.cambios} diferencia={precioPedido.diferencia}
+            aplicado={precioPedidoAplicado}
+            onAplicar={aplicarPrecioPedido} flotante={narrow} />
+    )
+    // El descuento que pone el pedido se llama "Precio del pedido" (en el cobro, el
+    // resumen y el comprobante). Se guarda mientras hay productos: al vender, el
+    // carrito se vacía antes de que llegue la venta
+    const etiquetaAhora = precioPedidoAplicado ? 'Precio del pedido' : null
+    const [etiquetaVenta, setEtiquetaVenta] = useState<string | null>(null)
+    if (pedido && !venta && !cart.isEmpty && etiquetaAhora !== etiquetaVenta) setEtiquetaVenta(etiquetaAhora)
+    // Ya se vendió: el pedido no sigue en la caja
+    if (venta && pedido) setPedido(null)
+    if (!venta && !pedido && etiquetaVenta) setEtiquetaVenta(null)
+    const etiquetaDescuento = etiquetaVenta ?? undefined
     // Se deshizo: los productos vuelven a la venta, sin el pago encima
     if (!venta && mostrarVenta) {
         setMostrarVenta(false)
@@ -173,7 +216,7 @@ export function Caja() {
     // El logro se sigue viendo mientras se va
     const { montado: logroMontado } = useMontado(ventaVisible, 300)
     const registrada = (logroMontado || ventaVisible) && (
-        <VentaLista cobro={cobro} narrow={narrow} onNueva={empezarOtra} onSalir={ctx.role === 'admin' ? salir : null} />
+        <VentaLista cobro={cobro} narrow={narrow} onNueva={empezarOtra} onSalir={ctx.role === 'admin' ? salir : null} etiquetaDescuento={etiquetaDescuento} />
     )
 
     // ── Celular ──────────────────────────────────────────────────
@@ -183,11 +226,12 @@ export function Caja() {
                 <style>{CAJA_CSS}</style>
                 <Capa etiqueta="Productos" estado={enPago && !ventaVisible ? 'empujada' : 'normal'}>
                     {productos}
+                    {!cart.isEmpty && avisoPedido}
                     <BarraCobro cart={cart} total={payment.total} enviando={enviando} onCobrar={abrirHoja} />
                 </Capa>
                 <Capa key={vuelta} tipo="lateral" etiqueta="Pago" estado={ventaVisible ? 'ida' : enPago ? 'dentro' : 'fuera'}>
                     {(pagoMontado || enPago) && (
-                        <Cobro cobro={cobro} narrow onCambiar={cambiar} onVolver={volverCelular} onRegistrada={verRegistrada} />
+                        <Cobro cobro={cobro} etiquetaDescuento={etiquetaDescuento} narrow onCambiar={cambiar} onVolver={volverCelular} onRegistrada={verRegistrada} />
                     )}
                 </Capa>
                 <Capa tipo="encima" etiqueta="Venta registrada" estado={ventaVisible ? 'dentro' : 'fuera'}>
@@ -207,8 +251,8 @@ export function Caja() {
                 <section aria-label="Productos" style={{ minWidth: 0, height: '100%' }}>{productos}</section>
                 <PanelVenta cart={cart} total={payment.total} pagando={pagando} enviando={enviando} base={entrada.panel}
                     onCambiar={cambiar} onVaciar={vaciar} onCobrar={cobrarPc} onVolver={volverPc} onVerVentas={verVentas}
-                    volver={!venta} pago={<SinPresencia>
-                        <Cobro cobro={cobro} narrow={false} onCambiar={cambiar} onRegistrada={verRegistrada} />
+                    volver={!venta} aviso={avisoPedido} pago={<SinPresencia>
+                        <Cobro cobro={cobro} etiquetaDescuento={etiquetaDescuento} narrow={false} onCambiar={cambiar} onRegistrada={verRegistrada} />
                     </SinPresencia>} />
             </div>
             {registrada && (

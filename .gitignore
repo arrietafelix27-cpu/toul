@@ -39,3 +39,19 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# Capturas de la app con datos reales de tiendas: solo en el computador, nunca en el repo
+diseno/catalogo/nuevo/fase1/app/
+diseno/catalogo/nuevo/fase1/app-v2/
+diseno/catalogo/nuevo/fase1/movimiento/
+diseno/catalogo/nuevo/fase1/comparacion*.html
+diseno/catalogo/nuevo/fase-final/app/
+diseno/catalogo/nuevo/fase-final/qa/
+diseno/catalogo/nuevo/fase-final/comparacion*.html
+diseno/pos/fase*/*.jpg
+diseno/pos/fase*/*.png
+!diseno/pos/fase*/*-diseno.png
+
+# Capturas y referencias del POS: solo en el computador
+diseno/pos/capturas/
+diseno/pos/referencias/

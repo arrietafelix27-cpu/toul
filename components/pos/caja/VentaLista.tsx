@@ -44,8 +44,10 @@ function resumen(v: VentaHecha): string {
     ].filter(Boolean).join(' · ')
 }
 
-export function VentaLista({ cobro, narrow, onNueva, onSalir }: {
+export function VentaLista({ cobro, narrow, onNueva, onSalir, etiquetaDescuento }: {
     cobro: CobroState
+    /** "Precio del pedido" cuando el descuento lo puso un pedido de la tienda */
+    etiquetaDescuento?: string
     narrow: boolean
     onNueva: () => void
     /** null: quien vende no tiene a dónde salir (no ve "Salir") */
@@ -105,7 +107,7 @@ export function VentaLista({ cobro, narrow, onNueva, onSalir }: {
                     ))}
                     {mas > 0 && <div className={s.logroMas}>y {mas} {mas === 1 ? 'producto más' : 'productos más'}</div>}
                     {venta.discount > 0 && (
-                        <div className={s.logroFila}><span>Descuento</span><span className={s.logroValor} data-tono="verde">−{formatCOP(Math.round(venta.discount))}</span></div>
+                        <div className={s.logroFila}><span>{etiquetaDescuento ?? 'Descuento'}</span><span className={s.logroValor} data-tono="verde">−{formatCOP(Math.round(venta.discount))}</span></div>
                     )}
                     {venta.isCredit && (<>
                         {venta.abono > 0 && (
@@ -128,7 +130,7 @@ export function VentaLista({ cobro, narrow, onNueva, onSalir }: {
                 </div>
             </div>
 
-            <HojaComprobante abierta={verComprobante} onCerrar={() => setVerComprobante(false)} venta={venta}
+            <HojaComprobante abierta={verComprobante} onCerrar={() => setVerComprobante(false)} venta={venta} etiquetaDescuento={etiquetaDescuento}
                 tienda={tienda?.name || ctx.storeName} onEnviarWhatsApp={cobro.compartir}
                 conTirilla={conTirilla} onImprimir={() => void cobro.imprimir()} imprimiendo={cobro.imprimiendo} />
         </div>

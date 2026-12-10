@@ -45,10 +45,10 @@ export interface Papel {
 }
 
 /** Lo que dice el papel: lo mismo en la hoja, en la imagen y en el PDF */
-export function papelDe(venta: VentaHecha, tienda: string): Papel {
+export function papelDe(venta: VentaHecha, tienda: string, etiquetaDescuento = 'Descuento'): Papel {
     const pagos = venta.payments.filter(p => p.amount > 0)
     const filas: Papel['filas'] = []
-    if (venta.discount > 0) filas.push({ texto: 'Descuento', valor: `−${formatCOP(Math.round(venta.discount))}` })
+    if (venta.discount > 0) filas.push({ texto: etiquetaDescuento, valor: `−${formatCOP(Math.round(venta.discount))}` })
     if (venta.isCredit) {
         filas.push({ texto: 'Fecha de pago', valor: venta.fechaPago ? fechaCorta(venta.fechaPago) : 'Sin fecha' })
         if (venta.abono > 0) {
@@ -236,8 +236,9 @@ async function compartirArchivo(archivo: File) {
     setTimeout(() => URL.revokeObjectURL(url), 4000)
 }
 
-export function HojaComprobante({ abierta, onCerrar, venta, tienda, onEnviarWhatsApp, conTirilla, onImprimir, imprimiendo }: {
+export function HojaComprobante({ abierta, onCerrar, venta, tienda, onEnviarWhatsApp, conTirilla, onImprimir, imprimiendo, etiquetaDescuento }: {
     abierta: boolean
+    etiquetaDescuento?: string
     onCerrar: () => void
     venta: VentaHecha
     tienda: string
@@ -248,7 +249,7 @@ export function HojaComprobante({ abierta, onCerrar, venta, tienda, onEnviarWhat
     onImprimir: () => void
     imprimiendo: boolean
 }) {
-    const p = useMemo(() => papelDe(venta, tienda), [venta, tienda])
+    const p = useMemo(() => papelDe(venta, tienda, etiquetaDescuento), [venta, tienda, etiquetaDescuento])
     const enviarA = textoEnviarA(venta.customerName, venta.customerPhone)
     const [haciendo, setHaciendo] = useState<'imagen' | 'pdf' | null>(null)
     const nombre = `comprobante-${p.codigo.slice(1)}`

@@ -38,8 +38,10 @@ const unidades = (n: number) => `${n} ${n === 1 ? 'producto' : 'productos'}`
  * estallido avisa con onRegistrada y entra "Venta registrada".
  * Registrar, el tiempo de espera y la cola sin internet siguen en useCobro.
  */
-export function Cobro({ cobro, narrow, onCambiar, onVolver, onRegistrada }: {
+export function Cobro({ cobro, narrow, onCambiar, onVolver, onRegistrada, etiquetaDescuento }: {
     cobro: CobroState
+    /** "Precio del pedido" cuando el descuento lo puso un pedido de la tienda */
+    etiquetaDescuento?: string
     narrow: boolean
     onCambiar: Cambiar
     /** Celular: vuelve a los productos */
@@ -80,7 +82,7 @@ export function Cobro({ cobro, narrow, onCambiar, onVolver, onRegistrada }: {
             )}
 
             <Cuerpo congelado={!!venta} narrow={narrow} cart={cart} payment={payment} data={data}
-                online={online} sinFiar={!esAdmin && permisos.fiar === 'no'} onCambiar={onCambiar} onAbrir={setHoja} />
+                online={online} sinFiar={!esAdmin && permisos.fiar === 'no'} onCambiar={onCambiar} onAbrir={setHoja} etiquetaDescuento={etiquetaDescuento} />
 
             <div className={s.pagoPie}>
                 {aprobando ? (
@@ -120,13 +122,14 @@ type PropsCuerpo = {
     sinFiar: boolean
     onCambiar: Cambiar
     onAbrir: (h: QueHoja) => void
+    etiquetaDescuento?: string
 }
 
 /**
  * Todo lo de arriba del botón. Lee solo lo que le llega por props: así,
  * congelado, no se vuelve a pintar con el carrito ya vacío.
  */
-const Cuerpo = memo(function Cuerpo({ narrow, cart, payment, data, online, sinFiar, onCambiar, onAbrir }: PropsCuerpo) {
+const Cuerpo = memo(function Cuerpo({ narrow, cart, payment, data, online, sinFiar, onCambiar, onAbrir, etiquetaDescuento }: PropsCuerpo) {
     const [detalle, setDetalle] = useState(false)
     const esCredito = payment.saleType === 'credito'
     const rebote = useRebote(payment.total)
@@ -180,8 +183,8 @@ const Cuerpo = memo(function Cuerpo({ narrow, cart, payment, data, online, sinFi
 
             <div key={payment.saleType} className={s.cambia}>
                 {esCredito
-                    ? <Credito payment={payment} onAbrir={onAbrir} />
-                    : <Contado payment={payment} data={data} onAbrir={onAbrir} />}
+                    ? <Credito payment={payment} onAbrir={onAbrir} etiquetaDescuento={etiquetaDescuento} />
+                    : <Contado payment={payment} data={data} onAbrir={onAbrir} etiquetaDescuento={etiquetaDescuento} />}
             </div>
 
             {!narrow && <div style={{ height: 8 }} />}
@@ -190,7 +193,7 @@ const Cuerpo = memo(function Cuerpo({ narrow, cart, payment, data, online, sinFi
 }, (_antes, ahora) => ahora.congelado)
 
 /* ── Contado: método, recibido y las filas ───────────────────────── */
-function Contado({ payment, data, onAbrir }: { payment: POSPaymentState; data: POSDataState; onAbrir: (h: QueHoja) => void }) {
+function Contado({ payment, data, onAbrir, etiquetaDescuento }: { payment: POSPaymentState; data: POSDataState; onAbrir: (h: QueHoja) => void; etiquetaDescuento?: string }) {
     const [abrirDividir, setAbrirDividir] = useState(false)
     const methods = data.methods
     const primero = payment.selectedMethodIds[0] ?? null
@@ -259,13 +262,13 @@ function Contado({ payment, data, onAbrir }: { payment: POSPaymentState; data: P
                 <Fila icono={<IcoDividir />} titulo="Dividir pago"
                     onClick={() => primero ? setAbrirDividir(true) : avisar('Selecciona el método de pago', 'aviso')} />
             ))}
-            <FilaDescuento payment={payment} onAbrir={onAbrir} />
+            <FilaDescuento payment={payment} onAbrir={onAbrir} etiqueta={etiquetaDescuento} />
         </GrupoFilas>
     </>)
 }
 
 /* ── A crédito: cliente, fecha, abono y lo que queda debiendo ────── */
-function Credito({ payment, onAbrir }: { payment: POSPaymentState; onAbrir: (h: QueHoja) => void }) {
+function Credito({ payment, onAbrir, etiquetaDescuento }: { payment: POSPaymentState; onAbrir: (h: QueHoja) => void; etiquetaDescuento?: string }) {
     const abono = payment.abonoMode === 'sin' ? 0 : Math.round(payment.paymentTarget)
     const anterior = Math.max(0, Math.round(Number(payment.selectedCustomer?.total_debt) || 0))
     const nueva = Math.max(0, Math.round(payment.total - abono))
@@ -280,7 +283,7 @@ function Credito({ payment, onAbrir }: { payment: POSPaymentState; onAbrir: (h: 
                 tono={!payment.dueDateValid ? 'pide' : payment.dueDate ? 'normal' : 'apagado'} />
             <Fila icono={<IcoBillete />} titulo="Abono" onClick={() => onAbrir('abono')}
                 valor={abono > 0 ? formatCOP(abono) : 'Sin abono'} tono={abono > 0 ? 'verde' : 'apagado'} />
-            <FilaDescuento payment={payment} onAbrir={onAbrir} />
+            <FilaDescuento payment={payment} onAbrir={onAbrir} etiqueta={etiquetaDescuento} />
         </GrupoFilas>
         <div className={s.saldo}>
             {anterior > 0 && <div className={s.saldoLinea}><span>Saldo anterior</span><span>{formatCOP(anterior)}</span></div>}
@@ -301,10 +304,10 @@ function FilaCliente({ payment, credito, onAbrir }: { payment: POSPaymentState; 
     )
 }
 
-function FilaDescuento({ payment, onAbrir }: { payment: POSPaymentState; onAbrir: (h: QueHoja) => void }) {
+function FilaDescuento({ payment, onAbrir, etiqueta }: { payment: POSPaymentState; onAbrir: (h: QueHoja) => void; etiqueta?: string }) {
     const d = payment.discountAmount
     return (
-        <Fila icono={<IcoDescuento />} titulo="Descuento" onClick={() => onAbrir('descuento')}
+        <Fila icono={<IcoDescuento />} titulo={d > 0 && etiqueta ? etiqueta : 'Descuento'} onClick={() => onAbrir('descuento')}
             valor={d > 0 ? `−${formatCOP(d)}` : 'Agregar'} tono={d > 0 ? 'verde' : 'apagado'} />
     )
 }

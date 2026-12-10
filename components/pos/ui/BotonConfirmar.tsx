@@ -76,6 +76,10 @@ export function BotonConfirmar({ estado, texto, razon, onConfirmar, onTerminado 
         return () => clearTimeout(t)
     }, [fase, quieto])
 
+    // Candado inmediato: dos toques seguidos (antes de que React pinte) no repiten la venta
+    const enCurso = useRef(false)
+    useEffect(() => { if (fase === 'idle') enCurso.current = false }, [fase])
+
     const bloqueado = estado === 'bloqueado' && fase === 'idle'
     const ocupado = fase !== 'idle'
 
@@ -83,7 +87,8 @@ export function BotonConfirmar({ estado, texto, razon, onConfirmar, onTerminado 
         <button ref={boton} type="button" className={s.confirmar} data-fase={fase}
             disabled={bloqueado} aria-disabled={ocupado || undefined} aria-busy={ocupado || undefined}
             onClick={() => {
-                if (ocupado || estado !== 'listo') return
+                if (enCurso.current || ocupado || estado !== 'listo') return
+                enCurso.current = true
                 setFase('ld')
                 onConfirmar()
             }}>

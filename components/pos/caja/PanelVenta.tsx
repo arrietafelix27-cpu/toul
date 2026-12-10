@@ -3,6 +3,7 @@
 import type { ReactNode } from 'react'
 import type { CartItem } from '@/lib/types'
 import type { POSCartState } from '@/lib/pos/usePOSCart'
+import type { CambioDePrecio } from '@/lib/pedidos/datos'
 import { formatCOP } from '@/lib/utils'
 import s from '@/components/pos/ui/pos.module.css'
 import { BotonFantasma, BotonPrincipal, BotonVolver, PasoMini, cx, useMontado, useRebote } from '@/components/pos/ui'
@@ -58,8 +59,45 @@ export function BarraCobro({ cart, total, enviando, onCobrar }: {
     )
 }
 
+/* ── Pedido de la tienda con otro precio ───────────────────────────
+   La caja cobra el precio de hoy; si el pedido le prometió menos al
+   cliente, un toque cobra lo del pedido (la diferencia va de descuento). */
+export function AvisoPedido({ codigo, cambios, diferencia, aplicado, onAplicar, flotante }: {
+    codigo: string
+    cambios: CambioDePrecio[]
+    diferencia: number
+    aplicado: boolean
+    onAplicar: () => void
+    /** Celular: encima de la barra del carrito */
+    flotante?: boolean
+}) {
+    if (!cambios.length || diferencia === 0) return null
+    const masCaro = diferencia > 0
+    return (
+        <div className={cx(s.avisoPedido, flotante && s.avisoPedidoFlotante)} role="status" data-listo={aplicado ? '1' : undefined}>
+            <div className={s.avisoPedidoTitulo}>
+                <i aria-hidden="true" />
+                {aplicado ? `Cobras lo del pedido #${codigo}`
+                    : masCaro ? `Precio distinto al pedido #${codigo}`
+                        : `Hoy cuesta ${formatCOP(Math.abs(diferencia))} menos que el pedido #${codigo}`}
+            </div>
+            {!aplicado && cambios.map(c => (
+                <div key={c.nombre} className={s.avisoPedidoLinea}>
+                    <span>{c.nombre}</span>
+                    <span>Pedido {formatCOP(c.pedido)} · Hoy {formatCOP(c.hoy)}</span>
+                </div>
+            ))}
+            {masCaro && (aplicado
+                ? <div className={s.avisoPedidoLinea}><span>Precio del pedido · −{formatCOP(diferencia)}</span></div>
+                : <button type="button" className={s.avisoPedidoBoton} onClick={onAplicar}>
+                    Cobrar como el pedido · −{formatCOP(diferencia)}
+                </button>)}
+        </div>
+    )
+}
+
 /* ── PC: el panel "Venta" ──────────────────────────────────────── */
-export function PanelVenta({ cart, total, pagando, enviando, base, onCambiar, onVaciar, onCobrar, onVolver, onVerVentas, pago, volver }: {
+export function PanelVenta({ cart, total, pagando, enviando, base, onCambiar, onVaciar, onCobrar, onVolver, onVerVentas, pago, volver, aviso }: {
     cart: POSCartState
     total: number
     /** El pago está encima (o la venta registrada) */
@@ -76,6 +114,8 @@ export function PanelVenta({ cart, total, pagando, enviando, base, onCambiar, on
     pago: ReactNode
     /** Con el pago encima, ¿hay a dónde volver? (no con la venta ya registrada) */
     volver: boolean
+    /** El pedido de la tienda con otro precio */
+    aviso?: ReactNode
 }) {
     const hay = cart.totalUnits > 0
     // El pago sigue montado mientras se desliza afuera
@@ -118,6 +158,7 @@ export function PanelVenta({ cart, total, pagando, enviando, base, onCambiar, on
                         </div>
                     )}
                 </div>
+                {aviso}
                 <div className={s.panelPie}>
                     <div className={s.panelEtiqueta}>Total{hay && ` · ${unidades(cart.totalUnits)}`}</div>
                     <Cuenta valor={total} className={s.totalGrande} />

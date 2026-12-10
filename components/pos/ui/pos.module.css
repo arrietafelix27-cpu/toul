@@ -745,7 +745,7 @@
 .raiz:has(.capa[data-estado="normal"] .barra[data-on="1"]) .aviso { bottom: calc(102px + env(safe-area-inset-bottom, 0px)); }
 
 /* ══ PC: productos a la izquierda, "Venta" a la derecha ══════════ */
-.pcRejilla { display: grid; grid-template-columns: minmax(0, 1fr) 440px; height: 100%; }
+.pcRejilla { display: grid; grid-template-columns: minmax(0, 1fr) 440px; grid-template-rows: minmax(0, 1fr); height: 100%; }
 .pcIzq { min-width: 0; height: 100%; overflow-y: auto; padding: 28px 36px 0; scrollbar-width: none; overscroll-behavior: contain; }
 .pcIzq::-webkit-scrollbar { display: none; }
 .pcCabeza { display: flex; align-items: center; gap: 10px; }
@@ -1145,3 +1145,32 @@
     .logroVelo, .logroVentana { animation-duration: 1ms !important; }
     .confeti { display: none; }
 }
+
+/* ── Pedido de la tienda con otro precio (ámbar, un toque) ──────── */
+.avisoPedido {
+    margin: 0 20px 12px; padding: 14px 16px; border-radius: 20px;
+    background: var(--p-a10); box-shadow: inset 0 0 0 1px var(--p-a20);
+    display: flex; flex-direction: column; gap: 8px; flex-shrink: 0;
+    animation: avisoPedido 320ms cubic-bezier(.23, 1, .32, 1) both;
+}
+.avisoPedido[data-listo="1"] { background: var(--p-a6); }
+.avisoPedidoFlotante {
+    position: absolute; left: 14px; right: 14px; margin: 0; z-index: 5;
+    bottom: calc(100px + env(safe-area-inset-bottom, 0px));
+    background: color-mix(in srgb, var(--toul-warning) 12%, var(--toul-surface-overlay));
+    box-shadow: 0 14px 30px var(--p-sombra), inset 0 0 0 1px var(--p-a20);
+}
+.avisoPedidoFlotante[data-listo="1"] { background: color-mix(in srgb, var(--toul-warning) 6%, var(--toul-surface-overlay)); }
+.avisoPedidoTitulo { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 600; color: var(--p-a-texto); }
+.avisoPedidoTitulo i { flex-shrink: 0; width: 7px; height: 7px; border-radius: 50%; background: var(--toul-warning); }
+.avisoPedidoLinea { display: flex; justify-content: space-between; gap: 12px; font-size: 13px; color: var(--toul-text-secondary); font-variant-numeric: tabular-nums; }
+.avisoPedidoLinea span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.avisoPedidoLinea span:last-child { flex-shrink: 0; }
+.avisoPedidoBoton {
+    height: 44px; border: none; border-radius: 14px; margin-top: 2px;
+    background: var(--toul-warning); color: var(--toul-bg); font-size: 15px; font-weight: 700;
+    transition: transform 120ms cubic-bezier(.23, 1, .32, 1);
+}
+.avisoPedidoBoton:active { transform: scale(.97); }
+@keyframes avisoPedido { from { opacity: 0; transform: translateY(8px); } }
+@media (prefers-reduced-motion: reduce) { .avisoPedido { animation: none; } .avisoPedidoBoton:active { transform: none; } }
