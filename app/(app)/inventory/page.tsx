@@ -36,6 +36,7 @@ const CSS = ROW_CSS + `
 /* ── La cifra y su interruptor ── */
 .inv-top { margin-top: 22px; position: relative; }
 .inv-etiqueta { font-size: 13px; color: var(--toul-text-subtle); margin: 0; }
+.inv-cuantos { font-size: 13px; color: var(--toul-text-subtle); margin: 6px 0 0; min-height: 18px; font-variant-numeric: tabular-nums; }
 .inv-cifra { font-size: 46px; font-weight: 700; letter-spacing: -2px; line-height: 1.05; margin: 4px 0 0;
     color: var(--toul-text); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .inv-seg { position: relative; display: inline-grid; grid-template-columns: 1fr 1fr; margin-top: 14px; padding: 3px;
@@ -166,6 +167,15 @@ export default function InventoryPage() {
     } = useInventario(storeId)
     const reintentar = useCallback(() => { recargarTienda(); refresh() }, [recargarTienda, refresh])
 
+    // "N productos · M unidades": los de la lista (activos, sin combos) y sus unidades
+    const cuantos = useMemo(() => {
+        if (!lista) return null
+        const n = lista.productos.length
+        const m = Math.round(lista.productos.reduce((sum, p) => sum + p.stock, 0))
+        const fmt = (x: number) => x.toLocaleString('es-CO')
+        return `${fmt(n)} ${n === 1 ? 'producto' : 'productos'} · ${fmt(m)} ${m === 1 ? 'unidad' : 'unidades'}`
+    }, [lista])
+
     // A costo o a precio de venta: el mismo inventario visto de dos formas
     const [aVenta, setAVenta] = useState(false)
     const [adjustOpen, setAdjustOpen] = useState(false)
@@ -250,6 +260,8 @@ export default function InventoryPage() {
                                     <p className="inv-cifra">
                                         <Cifra valor={aVenta ? overview.retailValue : overview.value} aVenta={aVenta} />
                                     </p>
+                                    {/* Lo mismo que cuenta la lista de abajo: un producto con presentaciones es uno */}
+                                    <p className="inv-cuantos">{cuantos ?? '\u00a0'}</p>
                                     <div className="inv-seg" data-venta={aVenta}>
                                         <span className="inv-seg-pildora" aria-hidden />
                                         <button type="button" aria-pressed={!aVenta} onClick={() => setAVenta(false)}>A costo</button>

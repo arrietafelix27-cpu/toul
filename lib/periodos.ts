@@ -208,3 +208,24 @@ export function tramoDeDias(desde: string, hasta: string): Tramo {
     const [a, b] = desde <= hasta ? [desde, hasta] : [hasta, desde]
     return { from: instanteDeDia(a).toISOString(), to: instanteDeDia(b, true).toISOString() }
 }
+
+/* ── El periodo que Inicio recuerda ──────────────────────────────
+   Solo Hoy / Esta semana / Este mes (las fechas a mano no se recuerdan).
+   La cuenta guarda 'hoy' | 'semana' | 'mes' (store_members.inicio_periodo);
+   el equipo guarda una copia en una cookie que el servidor también lee.
+   Si la cookie termina en "!", ese cambio aún no llegó a la cuenta y manda. */
+export type PeriodoRecordado = 'today' | 'week' | 'month'
+export const COOKIE_PERIODO_INICIO = 'toul-inicio-periodo'
+export const PERIODO_A_CUENTA: Record<PeriodoRecordado, 'hoy' | 'semana' | 'mes'> = { today: 'hoy', week: 'semana', month: 'mes' }
+const DE_CUENTA: Record<string, PeriodoRecordado> = { hoy: 'today', semana: 'week', mes: 'month' }
+export const esPeriodoRecordado = (p: unknown): p is PeriodoRecordado => p === 'today' || p === 'week' || p === 'month'
+
+/** El periodo con que abre Inicio: lo pendiente del equipo, si no la cuenta, si no la copia, si no Hoy */
+export function periodoInicial(cuenta: string | null | undefined, cookie: string | null | undefined): PeriodoRecordado {
+    const pendiente = !!cookie && cookie.endsWith('!')
+    const local = cookie ? cookie.replace(/!$/, '') : null
+    if (pendiente && esPeriodoRecordado(local)) return local
+    const deCuenta = cuenta ? DE_CUENTA[cuenta] : undefined
+    if (deCuenta) return deCuenta
+    return esPeriodoRecordado(local) ? local : 'today'
+}
